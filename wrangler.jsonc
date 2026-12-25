@@ -31,6 +31,7 @@
   "vars": {
     "SVYAZ_AI_DIALOGS": "1",
     "SVYAZ_AI_OFFICE_ARTIFACTS": "1",
-    "ENABLE_API_RECEIVER": "1"
+    "ENABLE_API_RECEIVER": "1",
+    "SVYAZ_AI_ATTACHMENT_ANALYSIS": "1"
   }
 }
