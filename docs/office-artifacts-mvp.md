@@ -175,25 +175,3 @@ accepts a signed source event, verifies no provider request was triggered, runs
 Word/Excel and checks receiver event unchanged and no secret/event leakage into
 AI histories or provider bodies. Independent receiver and group Workerd mocks
 also pass. All 255 unit tests (238+10+7) are retained.
-
-## Upstream main 1.9.29 rebase
-
-Exact main base a41647c17c789a4bc858e666d4a7e933e025f4ff, 240 existing
-unit tests plus 10 receiver and 7 Office tests (257 total). Kept main
-private-AI lifecycle/reset, stale 404/405 gate handling, group visibility,
-and existing call-history production logic and migrations unchanged. Receiver
-catalog, modal history, and one-time key UI are destroyed on owner/gate reset.
-Both new feature flags stay default OFF. No config/release/papa settings changed.
-Local Workerd/D1 checks: joint Office+receiver, independent receiver, groups
-(including mixed test/main), and exact old-main↔new-main call history all passed;
-only synthetic provider/federation responses, no real API or live media.
-
-## Upstream main 1.9.31 hotfix rebase
-
-Exact published base 370d63638e414856e0bd6546f004ff7fb74b2661, tree
-8b23688c461040db38cfab5aacafd4b4561e60c8 (matching the isolated staged copy).
-The earlier main combined patch applies cleanly by 3-way merge. Kept cold-login
-help button refresh (loginAboutButton), refreshInlineGptLabels and the exact
-call-tab optical icon unchanged. No changes to the hotfix tests, index.html,
-release metadata, configuration, or call migrations. Both new capabilities
-remain gated OFF. 242 existing unit tests + 10 receiver + 7 Office = 259.

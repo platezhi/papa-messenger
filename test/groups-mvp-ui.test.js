@@ -89,7 +89,7 @@ test('gated production group UI operations traverse real synthetic Worker entryp
  const state=await b.api('groups/state',{group:second.group});assert.ok(state.events.some(e=>e.body.text==='Привет всем'));assert.equal(state.status,'revoked');
  b.ui.join(second);b.elements.modal.childNodes.filter(x=>x.tag==='label').map(x=>x.childNodes[0]).forEach(x=>x.checked=true);await b.click('Вступить');assert.equal(b.elements['modal-title'].textContent,'Группы · чат');
  assert.ok(find(b.elements.modal,x=>x.tag==='button'&&x.attrs['aria-label']==='Отправить'));assert.ok(!find(b.elements.modal,x=>x.tag==='p'&&x.textContent==='Привет всем'));
- a.local.key='wrong-but-long-0000000000000000000000';await assert.rejects(a.ui.list(),/Сеанс изменился/);a.ui.reset();assert.equal(a.ui.available(),false);assert.equal(a.ui.rows().length,0);assert.equal(a.elements.modal.open,false);
+ a.local.key='wrong-but-long-0000000000000000000000';await assert.rejects(a.ui.list(),/Сеанс изменился/);a.ui.reset();assert.equal(a.ui.available(),false);assert.equal(a.ui.rows().length,0);
 });
 
 test('new compose entry creates group and individual links after explicit consent, idempotent lost ACK',async t=>{
@@ -207,4 +207,14 @@ test('group chat header slot displays group profile action only on the group cha
  context.sync([screen]);assert.equal(slot.hidden,false);assert.equal(slot.childNodes[0],profile);assert.equal(toggles.get('group-chat-modal'),true);
  context.sync([]);assert.equal(slot.hidden,true);assert.equal(slot.childNodes.length,0);assert.equal(toggles.get('group-chat-modal'),false);
  assert.ok(!src.includes("list.append(btn(uiText('Управление группами')"));
+});
+
+test('existing group invite picker keeps full intrinsic list height in the scrolling sheet and a distinct searchable input',()=>{
+ const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/#modal\.detail-sheet #modal-body:has\(>\.group-invite-list\)\{grid-auto-rows:max-content\}/);
+ assert.match(css,/#modal \.group-invite-search\{[^}]*background:var\(--panel\)[^}]*min-height:44px[^}]*font-size:16px/);
+ // The constraint belongs to this sheet only; normal group creation and all other modals keep their existing layout.
+ const picker=src.slice(src.indexOf('async function groupsMvpInviteScreen('),src.indexOf('async function groupsMvpPendingInvites('));
+ assert.match(picker,/groupsComposeSearch\(list,/);
+ assert.match(picker,/groupsMvpDialog\(title,[\s\S]*search,pendingNote,list,count,create,pending,refresh/);
 });

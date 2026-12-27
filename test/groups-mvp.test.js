@@ -5,16 +5,11 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import worker from '../src/worker.js';
 const legacyWorker=process.env.GROUPS_LEGACY_WORKER?(await import(pathToFileURL(process.env.GROUPS_LEGACY_WORKER))).default:worker;
-// Optional local compatibility peer; no external requests. Its own migrations
-// model the separately maintained test-server schema, not the main schema.
-const compatWorker=process.env.GROUPS_COMPAT_WORKER?(await import(pathToFileURL(process.env.GROUPS_COMPAT_WORKER))).default:worker;
 const dir=new URL('../migrations/',import.meta.url),schema=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort().map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n');
-const compatDir=process.env.GROUPS_COMPAT_MIGRATIONS?pathToFileURL(process.env.GROUPS_COMPAT_MIGRATIONS.replace(/\/+$/,'')+'/'):null;
-const compatSchema=compatDir?readdirSync(compatDir).filter(f=>f.endsWith('.sql')).sort().map(f=>readFileSync(new URL(f,compatDir),'utf8')).join('\n'):schema;
 const id=n=>n.toString(16).padStart(32,'0');
 const keyHash=async key=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))).toString('hex');
-function makeNode(letter,{enabled=true,implementation=worker,dbSchema=schema}={}){
- const local=new DatabaseSync(':memory:');local.exec('PRAGMA foreign_keys=ON');local.exec(dbSchema);
+function makeNode(letter,{enabled=true,implementation=worker}={}){
+ const local=new DatabaseSync(':memory:');local.exec('PRAGMA foreign_keys=ON');local.exec(schema);
  const hooks={beforeBatch:null,beforeRun:null};
  function prepare(q){const stmt=local.prepare(q);return {bind(...args){args=args.map(x=>x instanceof ArrayBuffer?new Uint8Array(x):x);const read=/^\s*SELECT\b/i.test(q);return {first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>{hooks.beforeRun?.(q,args);return stmt.run(...args);},execute(){hooks.beforeRun?.(q,args);return read?{results:stmt.all(...args)}:stmt.run(...args);},sql:q};}}}
  const DB={prepare,batch:async statements=>{if(hooks.beforeBatch)await hooks.beforeBatch(statements);local.exec('BEGIN IMMEDIATE');try{const results=statements.map(s=>s.execute());local.exec('COMMIT');return results;}catch(e){local.exec('ROLLBACK');throw e;}}};
@@ -24,7 +19,7 @@ const call=(n,path,body,auth=n.key)=>n.implementation.fetch(new Request(n.origin
 const api=(n,op,b)=>call(n,'/api/groups/'+op,b);
 const ok=async(r,status=200)=>{assert.equal(r.status,status,await r.clone().text());return r.json();};
 async function fixture(t){
- const a=makeNode('a'),b=makeNode('b',{implementation:compatWorker,dbSchema:compatSchema}),c=makeNode('c'),old=makeNode('o',{enabled:false,implementation:legacyWorker}),nodes=new Map([a,b,c,old].map(n=>[n.origin,n])),offline=new Set(),network={hooks:null,requests:[]},original=globalThis.fetch;
+ const a=makeNode('a'),b=makeNode('b'),c=makeNode('c'),old=makeNode('o',{enabled:false,implementation:legacyWorker}),nodes=new Map([a,b,c,old].map(n=>[n.origin,n])),offline=new Set(),network={hooks:null,requests:[]},original=globalThis.fetch;
  globalThis.fetch=async(url,init)=>{
   const u=new URL(url),n=nodes.get(u.origin);if(!n||offline.has(n.origin))throw Error('offline');
   const payload=typeof init?.body==='string'?JSON.parse(init.body):null;network.requests.push({host:u.origin,path:u.pathname,url:u.href,body:payload,authorization:init?.headers?.authorization||init?.headers?.Authorization||null});

@@ -129,7 +129,7 @@ async function run(){
   assert.ok((await g.p.locator('#modal-body').innerText()).includes('Pending delivery'));
   await g.p.locator('#modal textarea[aria-label="Message to group"]').fill('Черновик группы');
   await g.p.locator('#close').click();await openLang(g.p,'en');
-  await g.p.getByRole('button',{name:'Русский',exact:true}).click();await waitText(g.p,'#toast','Finish the group action first.');
+  await g.p.getByRole('button',{name:'Русский',exact:true}).click();await waitText(g.p,'#toast','Send or delete the group draft first.');
   await g.p.locator('#close').click();await g.p.locator('#close').click();
   await g.p.locator('#home-chat-tabs [data-category=groups]').click();await g.p.getByRole('button',{name:'Manage groups',exact:true}).click();await g.p.getByRole('button',{name:'Группы',exact:true}).click();await waitText(g.p,'#modal-title','Groups · chat');
   assert.equal(await g.p.locator('#modal textarea').inputValue(),'Черновик группы');

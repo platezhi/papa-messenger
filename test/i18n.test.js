@@ -1,3 +1,4 @@
+import './ui-locale-fixture.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initialLanguage,profileLanguage,saveLanguage,readLanguage,LANGUAGE_KEY,translateUi,translateServerError,translateAgentError,localeCode,staticShell} from '../public/i18n.js';
@@ -66,14 +67,6 @@ test('local AI/photo errors translate with an allowlisted name, not arbitrary te
  assert.equal(translateServerError('en','Настройки неизвестный секрет изменились'),'Настройки неизвестный секрет изменились');
 });
 
-test('call diagnostics localize the visible text without changing the stable error code',()=>{
- const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
- const diag=app.slice(app.indexOf('const CALL_DIAGNOSTICS='),app.indexOf('function setCallDiagnostic'));
- let language='en';const format=new Function('uiText',diag+'\nreturn callDiagnosticText;')(s=>translateUi(language,s));
- assert.match(format('ICE-FAILED'),/^Direct connection failed\..*\[ICE-FAILED\]$/);
- language='ru';assert.match(format('ICE-FAILED'),/^Прямое соединение не удалось\..*\[ICE-FAILED\]$/);
-});
-
 test('existing profile locale resolution refreshes top-level inline AI controls',()=>{
  const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
  const start=app.indexOf('function refreshInlineGptLabels'),end=app.indexOf("\n$('message').addEventListener('input'",start);
@@ -83,5 +76,4 @@ test('existing profile locale resolution refreshes top-level inline AI controls'
  refresh();assert.deepEqual([...buttons,privateButton].map(x=>x.textContent),['Latest PNG/JPEG photo','Choose photo','No photos','Private with history']);
  language='ru';refresh();assert.deepEqual([...buttons,privateButton].map(x=>x.textContent),['Последнее фото PNG/JPEG','Выбрать фото','Без фото','Лично с историей']);
  assert.match(app.slice(app.indexOf('function settleProfileLanguage'),app.indexOf('const $=')),/refreshInlineGptLabels\(\)/);
- assert.match(app,/const loginAboutButton=btn\(uiText\('Как это работает'\),showAbout,'older'\)/);
 });

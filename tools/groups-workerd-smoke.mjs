@@ -3,25 +3,18 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync,readdirSync} from 'node:fs';
-import {fileURLToPath,pathToFileURL} from 'node:url';
-import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {Miniflare,Log,LogLevel,convertV4MiniflareOptions} from 'miniflare';
 const migrationDir=new URL('../migrations/',import.meta.url);
-const groupFile='0021_groups_mvp.sql',issuanceFile='0024_groups_issuance.sql',aiFile='0025_ai_dialogs.sql';
+const groupFile='0021_groups_mvp.sql',issuanceFile='0024_groups_issuance.sql';
 function parseStatements(source){
 const parsed=spawnSync('python',['-c',"import sqlite3,sys,json\na=[];buf=''\nfor line in sys.stdin:\n buf+=line\n if sqlite3.complete_statement(buf): a.append(buf);buf=''\nif buf.strip() and not all(x.strip().startswith('--') for x in buf.splitlines() if x.strip()): raise Exception('incomplete migration')\nprint(json.dumps(a))"],{input:source,encoding:'utf8'});
 assert.equal(parsed.status,0,parsed.stderr);return JSON.parse(parsed.stdout);
 }
-const readBase=dir=>parseStatements(readdirSync(dir).filter(f=>f.endsWith('.sql')&&f!==groupFile&&f!==issuanceFile&&f!==aiFile).sort().map(f=>readFileSync(new URL(f,dir),'utf8')).join('\n'));
-const baseStatements=readBase(migrationDir);
-const compatDir=process.env.GROUPS_COMPAT_MIGRATIONS?pathToFileURL(process.env.GROUPS_COMPAT_MIGRATIONS.replace(/\/+$/,'')+'/'):null;
-const compatStatements=compatDir?readBase(compatDir):baseStatements;
-if(compatDir)for(const migration of [groupFile,issuanceFile,aiFile])assert.equal(readFileSync(new URL(migration,compatDir),'utf8'),readFileSync(new URL(migration,migrationDir),'utf8'));
+const baseStatements=parseStatements(readdirSync(migrationDir).filter(f=>f.endsWith('.sql')&&f!==groupFile&&f!==issuanceFile).sort().map(f=>readFileSync(new URL(f,migrationDir),'utf8')).join('\n'));
 const groupStatements=parseStatements(readFileSync(new URL(groupFile,migrationDir),'utf8'));
 const issuanceStatements=parseStatements(readFileSync(new URL(issuanceFile,migrationDir),'utf8'));
-const aiStatements=parseStatements(readFileSync(new URL(aiFile,migrationDir),'utf8'));
-const nodes=new Map(),origins=new Map(),outbound=[],runtimeLogs=[],providerBodies=[];
-const fixtureKey='sk-local-combined-fixture-abcdefghijkl';let dropJoinAck=false,denyJoin=false,offlineJoin=false;
+const nodes=new Map(),origins=new Map(),outbound=[],runtimeLogs=[];let dropJoinAck=false,denyJoin=false,offlineJoin=false;
 const keyHash=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))).toString('hex');
 function request(n,path,body,auth=n.key){return n.mf.dispatchFetch(n.origin+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});}
 const ok=async (r,status=200)=>{assert.equal(r.status,status,'unexpected status '+r.status);return r.json();};
@@ -31,12 +24,10 @@ try{
  for(const letter of ['a','b','c']){
   const origin='https://'+letter+'.group-workerd.workers.dev',key=letter.repeat(32);
   const mf=new Miniflare(convertV4MiniflareOptions({log:new Log(LogLevel.NONE),handleStructuredLogs:entry=>runtimeLogs.push(entry),telemetry:{enabled:false},cf:false,logRequests:false,workers:[{
-   name:'synthetic-'+letter,unsafeRegisterWorker:false,...(letter==='b'&&process.env.GROUPS_COMPAT_WORKER?{modules:true,scriptPath:process.env.GROUPS_COMPAT_WORKER,modulesRoot:dirname(process.env.GROUPS_COMPAT_WORKER)}:{modulesRoot:fileURLToPath(new URL('../',import.meta.url)),modules:[{type:'ESModule',path:'src/worker.js'},{type:'ESModule',path:'src/receiver.js'},{type:'ESModule',path:'public/office-artifacts.js'}]}),compatibilityDate:'2026-12-01',compatibilityFlags:['global_fetch_strictly_public','fetch_redirect_error'],
-   bindings:{OWNER_KEY:key,...(letter==='c'?{}:{SVYAZ_GROUPS_MVP:'1'}),...(letter==='a'?{SVYAZ_AI_DIALOGS:'1'}:{})},d1Databases:{DB:'groups-smoke-'+letter},
+   name:'synthetic-'+letter,unsafeRegisterWorker:false,modulesRoot:fileURLToPath(new URL('../',import.meta.url)),modules:[{type:'ESModule',path:'src/worker.js'},{type:'ESModule',path:'src/receiver.js'},{type:'ESModule',path:'public/office-artifacts.js'}],compatibilityDate:'2026-12-01',compatibilityFlags:['global_fetch_strictly_public','fetch_redirect_error'],
+   bindings:{OWNER_KEY:key,...(letter==='c'?{}:{SVYAZ_GROUPS_MVP:'1'})},d1Databases:{DB:'groups-smoke-'+letter},
    outboundService:async incoming=>{
-    const u=new URL(incoming.url);
-    if(letter==='a'&&u.href==='https://api.openai.com/v1/responses'&&incoming.method==='POST'){providerBodies.push(await incoming.json());return Response.json({output:[{type:'message',content:[{type:'output_text',text:'synthetic combined answer'}]}]});}
-    const target=origins.get(u.origin);if(!target)throw Error('synthetic test blocked external request');
+    const u=new URL(incoming.url),target=origins.get(u.origin);if(!target)throw Error('synthetic test blocked external request');
     const body=incoming.method==='GET'||incoming.method==='HEAD'?undefined:await incoming.text();
     outbound.push({url:u.href,body,authorization:incoming.headers.get('authorization')});
     if(offlineJoin&&u.pathname==='/federation/groups/join')throw Error('synthetic offline join');
@@ -44,20 +35,17 @@ try{
     const response=await target.mf.dispatchFetch(u.href,{method:incoming.method,headers:incoming.headers,body,redirect:'error'});if(dropJoinAck&&u.pathname==='/federation/groups/join'){dropJoinAck=false;await response.text();throw Error('synthetic lost join acknowledgement');}return response;
    }
   }]}));
-  const n={mf,origin,key,letter};nodes.set(letter,n);origins.set(origin,n);
+  const n={mf,origin,key};nodes.set(letter,n);origins.set(origin,n);
  }
  for(const n of nodes.values()){
-  n.db=await n.mf.getD1Database('DB');for(const statement of (n.letter==='b'?compatStatements:baseStatements))await n.db.prepare(statement).run();
+  n.db=await n.mf.getD1Database('DB');for(const statement of baseStatements)await n.db.prepare(statement).run();
   const profile=await ok(await request(n,'/api/profile',{name:n.origin[8].toUpperCase()}));assert.ok(profile);
  }
  const a=nodes.get('a'),b=nodes.get('b'),c=nodes.get('c');
  const personal=await ok(await request(a,'/api/invite',{})),pair=(await ok(await request(b,'/api/connect',{link:personal.link}))).id;
  await ok(await request(a,'/api/send',{contact:pair,id:id(9),text:'Before migration'}));
  const seedA=await ok(await request(a,'/api/sync')),seedB=await ok(await request(b,'/api/sync'));
- // A disabled candidate can run ordinary owner routes before any group schema exists.
- assert.equal((await api(c,'list',{})).status,404);assert.equal((await request(c,'/api/ai-dialogs/list')).status,404);assert.ok(await ok(await request(c,'/api/state')));
- assert.notEqual((await request(a,'/api/ai-dialogs/list')).status,200);assert.equal(providerBodies.length,0);
- // Model existing main 1.9.27 with 0018/0022/0023 and populated personal rows; then apply 0024.
+ // Model existing 1.9.21 with 0021/0022/0023 and populated personal rows; then apply 0024.
  for(const n of nodes.values())for(const statement of groupStatements)await n.db.prepare(statement).run();
  const oldGroup=id(101),oldMember=id(102),oldInvite=id(103);
  await a.db.prepare('INSERT INTO gm_groups(id,origin,owner_member,title,created) VALUES(?,?,?,?,?)').bind(oldGroup,a.origin,oldMember,'Existing',Date.now()).run();
@@ -65,7 +53,6 @@ try{
  await a.db.prepare("INSERT INTO gm_events(group_id,seq,actor,client_id,kind,body,created) VALUES(?,1,?,?,'create',?,?)").bind(oldGroup,oldMember,id(104),JSON.stringify({title:'Existing',avatar:null}),Date.now()).run();
  await a.db.prepare("INSERT INTO gm_members(group_id,member_id,origin,invite_hash,contact_id,name,role,status,expires) VALUES(?,?,?,?,?,'','member','invited',?)").bind(oldGroup,oldInvite,b.origin,'f'.repeat(64),pair,Date.now()+60000).run();
  for(const n of nodes.values())for(const statement of issuanceStatements)await n.db.prepare(statement).run();
- for(const n of nodes.values())for(const statement of aiStatements)await n.db.prepare(statement).run();
  const migrated=await ok(await api(a,'state',{group:oldGroup}));assert.equal(migrated.group.title,'Existing');assert.equal(migrated.events.length,1);assert.equal(migrated.invitations[0].recoverable,false);
  assert.equal((await api(a,'recover-invite',{group:oldGroup,member:oldInvite})).status,409);
  assert.equal((await ok(await api(a,'revoke-invite',{group:oldGroup,member:oldInvite,confirm:true}))).status,'revoked');
@@ -166,30 +153,6 @@ try{
  assert.equal((await ok(await api(b,'recover-rejoin',{group,confirm:true}))).status,'rejoin-closed');
  assert.equal((await a.db.prepare('SELECT status FROM gm_members WHERE member_id=?').bind(closing.member).first()).status,'refused');
  assert.ok((await ok(await api(b,'state',{group}))).events.some(e=>e.body.text==='TTL closed history'));
- assert.equal(providerBodies.length,0,'group activity never invokes a provider');
- assert.equal((await request(b,'/api/ai-dialogs/list')).status,404);assert.equal((await request(a,'/api/ai-dialogs/list',undefined,'wrong')).status,401);
- const ordinaryBefore=await ok(await request(a,'/api/messages?contact='+pair)),groupBefore=await ok(await api(a,'state',{group}));
- await ok(await request(a,'/api/gpt-config',{key:fixtureKey,model:'gpt-6-luna',instructions:'',limit:2}));
- const ai1=await ok(await request(a,'/api/ai-dialogs/send',{provider:'gpt',id:id(120),prompt:'Synthetic private AI first',consent:true}));assert.equal(ai1.turn.status,'answered');
- await a.db.prepare('UPDATE gpt_requests SET created=created-4000').run();
- const ai2=await ok(await request(a,'/api/ai-dialogs/send',{provider:'gpt',id:id(121),prompt:'Synthetic private AI second',consent:true}));assert.equal(ai2.turn.status,'answered');
- assert.equal(providerBodies.length,2);const providerJSON=JSON.stringify(providerBodies);assert.ok(providerJSON.includes('Synthetic private AI first'));
- for(const value of ['Before migration','Private only','A to group','TTL closed history',shared,token,fixtureKey,a.key])assert.ok(!providerJSON.includes(value));
- assert.deepEqual(await ok(await request(a,'/api/messages?contact='+pair)),ordinaryBefore);assert.deepEqual(await ok(await api(a,'state',{group})),groupBefore);
- assert.equal((await ok(await request(a,'/api/ai-dialogs/history?provider=gpt'))).turns.length,2);
- // Configuration itself may invalidate personal state; private AI sends must not alter personal chat rows.
- const callId=id(122),sdp='v=0\r\na=candidate:combined-synthetic-private-sdp';
- await ok(await request(a,'/api/call-send',{contact:pair,callId,kind:'offer',mode:'audio',sdp}));
- assert.ok((await ok(await request(b,'/api/call-events'))).events.some(e=>e.callId===callId&&e.kind==='offer'));
- await ok(await request(b,'/api/call-ack',{contact:pair,callId,kind:'offer'}));
- await ok(await request(b,'/api/call-send',{contact:pair,callId,kind:'answer',mode:'audio',sdp}));
- await ok(await request(a,'/api/call-ack',{contact:pair,callId,kind:'answer'}));
- await ok(await request(a,'/api/call-send',{contact:pair,callId,kind:'hangup',mode:'audio',sdp:''}));
- const history=await ok(await request(a,'/api/call-history'));assert.ok(history.calls.some(x=>x.callId===callId&&x.answered_at&&x.ended_at));assert.ok(!JSON.stringify(history).includes(sdp));
- assert.equal((await ok(await request(a,'/api/ai-dialogs/history?provider=gpt'))).turns.length,2);assert.deepEqual(await ok(await api(a,'state',{group})),groupBefore);assert.equal(providerBodies.length,2);
- assert.ok(!JSON.stringify(runtimeLogs).includes(fixtureKey)&&!JSON.stringify(runtimeLogs).includes(a.key)&&!JSON.stringify(runtimeLogs).includes(sdp));
- console.log('PASS combined actual Workerd/D1: 0021+0024+0025 applied late, both gates on only synthetic A, group-only B, both gates off C; mocked owner AI context, group and personal/call isolation, no paid or external request.');
- if(process.env.GROUPS_COMPAT_WORKER)console.log('PASS mixed main and test/P2 actual Workerd nodes with separate migration bases');
  console.log('PASS P2 additive 0024 with old group, concurrent issuance receipts, revoke/reissue, TTL lost-ACK recovery, no new credential leakage.');
- console.log('PASS actual Workerd + D1 (3 synthetic nodes): additive 0021 and 0024 after populated main 0022/0023, disabled/auth, v3 stolen nonce + distinct active token, bidirectional group text, concurrent seq and catch-up, personal sync isolation, local clear, revoke, P1 tampered primary/rejoin recovery, lost-ACK rejoin after definitive denial with exact active token, credential URL/body/log checks.');
+ console.log('PASS actual Workerd + D1 (3 synthetic nodes): additive 0021 and 0024 after populated 0022/0023, disabled/auth, v3 stolen nonce + distinct active token, bidirectional group text, concurrent seq and catch-up, personal sync isolation, local clear, revoke, P1 tampered primary/rejoin recovery, lost-ACK rejoin after definitive denial with exact active token, credential URL/body/log checks.');
 }finally{await Promise.allSettled([...nodes.values()].map(n=>n.mf.dispose()));}

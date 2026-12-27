@@ -1,5 +1,5 @@
-import {createUiGlyph,markUiAvatarInitial,preloadUiAvatarAtlas,UI_NAV_RECESS,UI_ASSET_FILES} from './ui-assets.js?v=9';
-import {initialLanguage,profileLanguage,saveLanguage,translateUi,translateServerError,translateAgentError,localeCode,staticShell} from './i18n.js?v=1.9.187-i18n1';
+import {createUiGlyph,markUiAvatarInitial,preloadUiAvatarAtlas,UI_NAV_RECESS,UI_ASSET_FILES} from './ui-assets.js?v=11';
+import {initialLanguage,profileLanguage,saveLanguage,translateUi,translateServerError,translateAgentError,localeCode,staticShell} from './i18n.js?v=1.9.202-share1';
 void preloadUiAvatarAtlas(document.documentElement);
 /* composer-clay-preload */
 (function preloadComposerClay(){
@@ -543,6 +543,7 @@ function desktopChatResize(){
 }
 
 function modal(title,...children){
+ if(typeof closeDirectMessageActions==='function')closeDirectMessageActions();
  const dialog=$('modal'),body=$('modal-body'),previous=$('modal-title').textContent;
  const leavingReceiverSecret=dialog.open&&previous===uiText('Ключ источника');
  const leavingOwnerKey=dialog.open&&previous===uiText('Личный ключ');
@@ -622,7 +623,7 @@ function normalizeAddressPhone(v){let s=String(v||'').trim().replace(/^tel:/i,''
 function normalizeAddressEntry(c){const name=cleanAddressName(c.name),phones=[...new Set((Array.isArray(c.phones)?c.phones:[]).map(normalizeAddressPhone).filter(Boolean))].slice(0,5);return name||phones.length?{name:name||phones[0],phones}:null;}
 function decodeVcardValue(raw,header){let s=String(raw);if(/ENCODING=QUOTED-PRINTABLE/i.test(header)){const charset=header.match(/CHARSET=([\w-]+)/i)?.[1]||'utf-8',bytes=[];for(let i=0;i<s.length;i++){if(s[i]==='='&&/^[0-9a-f]{2}$/i.test(s.slice(i+1,i+3))){bytes.push(parseInt(s.slice(i+1,i+3),16));i+=2;}else for(const b of new TextEncoder().encode(s[i]))bytes.push(b);}try{s=new TextDecoder(charset).decode(new Uint8Array(bytes));}catch{s=new TextDecoder().decode(new Uint8Array(bytes));}}return s.replace(/\\([nN,;\\])/g,(_,v)=>v.toLowerCase()==='n'?' ':v);}
 function parseVcards(text){const result=[];const lines=String(text).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');let c=null,logical=[];for(const line of lines){const prev=logical.at(-1);if(prev&&/ENCODING=QUOTED-PRINTABLE/i.test(prev.split(':')[0])&&prev.endsWith('='))logical[logical.length-1]=prev.slice(0,-1)+line.replace(/^[ \t]/,'');else if(prev&&/^[ \t]/.test(line))logical[logical.length-1]=prev+line.slice(1);else logical.push(line);}for(const line of logical){if(/^BEGIN:VCARD\s*$/i.test(line)){c={name:'',fallback:'',phones:[]};continue;}if(/^END:VCARD\s*$/i.test(line)){if(c){const e=normalizeAddressEntry({name:c.name||c.fallback,phones:c.phones});if(e)result.push(e);}c=null;continue;}if(!c)continue;const colon=line.indexOf(':');if(colon<=0)continue;const head=line.slice(0,colon),prop=head.split(';')[0].split('.').at(-1).toUpperCase();if(!['FN','N','TEL'].includes(prop))continue;const val=decodeVcardValue(line.slice(colon+1),head);if(prop==='FN')c.name=val;else if(prop==='N'){const parts=val.split(';');c.fallback=[parts[3],parts[1],parts[2],parts[0],parts[4]].filter(Boolean).join(' ');}else c.phones.push(val);}return result;}
-function mergeAddressEntries(old,added,max=addressLimit){const entries=[],byPhone=new Map(),byNameOnly=new Map();let omitted=0;const add=raw=>{const c=normalizeAddressEntry(raw);if(!c)return;let i=c.phones.map(p=>byPhone.get(p)).find(v=>v!==undefined);const nam=c.name.toLocaleLowerCase('ru-RU');if(i===undefined&&!c.phones.length)i=byNameOnly.get(nam);if(i===undefined){if(entries.length>=max){omitted++;return;}i=entries.length;entries.push(c);}else entries[i]={name:entries[i].name||c.name,phones:[...new Set([...entries[i].phones,...c.phones])].slice(0,5)};for(const p of entries[i].phones)byPhone.set(p,i);if(!entries[i].phones.length)byNameOnly.set(nam,i);};old.forEach(add);added.forEach(add);entries.sort((a,b)=>a.name.localeCompare(b.name,'ru'));return {entries,omitted};}
+function mergeAddressEntries(old,added,max=addressLimit){const entries=[],byPhone=new Map(),byNameOnly=new Map();let omitted=0;const add=raw=>{const c=normalizeAddressEntry(raw);if(!c)return;let i=c.phones.map(p=>byPhone.get(p)).find(v=>v!==undefined);const nam=c.name.toLocaleLowerCase('ru-RU');if(i===undefined&&!c.phones.length)i=byNameOnly.get(nam);if(i===undefined){if(entries.length>=max){omitted++;return;}i=entries.length;entries.push(c);}else entries[i]={name:entries[i].name||c.name,phones:[...new Set([...entries[i].phones,...c.phones])].slice(0,5)};for(const p of entries[i].phones)byPhone.set(p,i);if(!entries[i].phones.length)byNameOnly.set(nam,i);};old.forEach(add);added.forEach(add);entries.sort((a,b)=>a.name.localeCompare(b.name,uiLocale()));return {entries,omitted};}
 function addressB64(bytes){let binary='';const raw=new Uint8Array(bytes);for(let i=0;i<raw.length;i+=8192)binary+=String.fromCharCode(...raw.subarray(i,i+8192));return btoa(binary);}
 function addressUnb64(v){return Uint8Array.from(atob(v),c=>c.charCodeAt(0));}
 async function addressVaultKey(owner,salt){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(owner),'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:new TextEncoder().encode('svyaz-addressbook-v1')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
@@ -863,7 +864,8 @@ function changeInterfaceLanguage(language){
  if(language===uiLanguage)return;
  if(typeof receiverMutationBusy!=='undefined'&&receiverMutationBusy){toast(uiText('Сначала заверши действие с источником API.'));return;}
  if(currentCall||inlineRecord||recordUpload||mediaUploadBusy||busy||aiDialogBusy.size){toast(uiText('Сначала заверши звонок, запись или отправку.'));return;}
- if(groupsMvpBusy||groupsMvpInvite||groupsMvpDraft?.text?.trim()){toast(uiText('Сначала заверши действие в группе.'));return;}
+ if(groupsMvpBusy||groupsMvpInvite){toast(uiText('Сначала заверши действие в группе.'));return;}
+ if(groupsMvpDraft?.text?.trim()){toast(uiText('Сначала отправь или удали черновик группы.'));return;}
  if($('message').value.trim()||recordDrafts.size||mediaUploadDrafts.size||aiDialogDrafts.size){toast(uiText('Сначала отправь, сохрани или удали черновики.'));return;}
  if(!saveLanguage(localStorage,language)){toast(uiText('Не удалось сохранить язык на этом устройстве.'));return;}
  location.reload();
@@ -930,7 +932,7 @@ async function showStorageSettings(){
   const total=storageTotals(Object.values(result)),linked=contacts.filter(c=>c.peer),known=new Set(linked.map(c=>c.id));
   const bytes=c=>storageTotals([result[c.id]]).text.bytes+storageTotals([result[c.id]]).media.bytes;
   const list=node('div',undefined,'settings-group storage-contact-list');
-  for(const c of [...linked].sort((a,b)=>bytes(b)-bytes(a)||(a.name||'').localeCompare(b.name||'','ru'))){
+  for(const c of [...linked].sort((a,b)=>bytes(b)-bytes(a)||(a.name||'').localeCompare(b.name||'',uiLocale()))){
    const amount=storageSize(bytes(c)),detail=storageSummary(storageTotals([result[c.id]])),label=(c.name||uiText('Контакт'))+(c.archived?uiText(' · архив'):'');
    if(c.archived){const row=node('div',undefined,'storage-contact-row');row.append(node('strong',label),node('span',amount),node('small',detail+uiText(' · только для чтения')));list.append(row);}
    else{const row=btn('',()=>showChatStorage(c),'storage-contact-row storage-contact-button');row.append(node('strong',label),node('span',amount),node('small',detail));row.setAttribute('aria-label',uiText('Очистка чата: ')+label+', '+amount);list.append(row);}
@@ -2009,37 +2011,40 @@ async function showAiDialog(p,before=null){
  }
  const validOfficeConfirmation=c=>officeConfirmation===c&&!officeConsent.hidden&&officeCap()&&!attachment&&!attachmentIssue&&!attachmentLoading&&field.value===c.field&&data?.config?.model===c.model&&officePayload(c.intent,c.command)===c.prompt;
  const analysisCap=()=>{const caps=data?.attachmentAnalysis;return caps?.version===1&&caps.model===data?.config?.model&&Array.isArray(caps.formats)&&caps.formats.length?caps:null;};
+ const officeInputCap=cap=>cap?.formats?.includes('text/plain')&&cap.officeInput?.version===1&&cap.officeInput.maxBytes===1048576&&Array.isArray(cap.officeInput.formats)?cap.officeInput:null;
+ const officeType=name=>/\.docx$/i.test(name)?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':/\.xlsx$/i.test(name)?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'';
+
  const paintAttachment=()=>{
   attachmentPreview.replaceChildren();attachmentPreview.hidden=!attachment&&!attachmentIssue;
   if(attachmentIssue){const note=node('small',attachmentIssue,'ai-chat-live');note.setAttribute('role','status');attachmentPreview.append(note,btn(uiText('Убрать файл'),()=>{clearAttachment();updateComposer();},'ai-chat-icon'));return;}
   if(!attachment)return;
-  const warning=node('small',uiText('Анализ: выбранный ИИ получит этот файл и вопрос без истории. Проверь личные сведения и метаданные. Провайдер может хранить переданные данные по своим правилам; ответ может содержать фрагменты файла и сохранится в чате. API может списать средства. Нажми отправить, чтобы подтвердить.'));
+  const warning=node('small',uiText(attachment.office?'Ни Word, ни Excel не передаются: только весь извлечённый ниже текст и вопрос, без истории. Форматирование, метаданные, скрытые листы, строки и столбцы не включаются; формулы не передаются. Содержимое, скрытое оформлением, может стать видимым. Проверь извлечённый текст. Провайдер может хранить переданные данные по своим правилам; ответ может содержать фрагменты текста и сохранится в чате. API может списать средства.':'Анализ: выбранный ИИ получит этот файл и вопрос без истории. Проверь личные сведения и метаданные. Провайдер может хранить переданные данные по своим правилам; ответ может содержать фрагменты файла и сохранится в чате. API может списать средства. Нажми отправить, чтобы подтвердить.'));
   warning.title=warning.textContent;warning.textContent=uiText('Файл и вопрос получит выбранный ИИ. Без истории; API может списать средства.');
   const selected=node('small',attachment.name+' · '+attachment.size+' B · '+info.name+' / '+attachment.model);
   const remove=btn(uiText('Убрать файл'),()=>{clearAttachment();updateComposer();},'ai-chat-icon');
   attachmentPreview.append(selected,warning,remove);
   if(attachment.mime.startsWith('image/')){const image=node('img',undefined,'ai-chat-attachment-image');image.alt=uiText('Предпросмотр');image.src='data:'+attachment.mime+';base64,'+attachment.base64;attachmentPreview.append(image);}
-  else attachmentPreview.append(node('div',attachment.text.slice(0,400)+(attachment.text.length>400?'…':''),'ai-chat-attachment-excerpt'));
+  else attachmentPreview.append(node('div',attachment.office?attachment.text:attachment.text.slice(0,400)+(attachment.text.length>400?'…':''),'ai-chat-attachment-excerpt'));
  };
  attachmentInput.onchange=async()=>{
   const file=attachmentInput.files?.[0];attachmentInput.value='';if(!file||!current()||!analysisCap()||sending)return;
-  clearAttachment();const serial=attachmentSerial,caps=analysisCap(),mime=file.type||(/\.txt$/i.test(file.name)?'text/plain':'');
+  clearAttachment();const serial=attachmentSerial,caps=analysisCap(),officeMime=officeType(file.name),officeCap=officeInputCap(caps),mime=officeMime||file.type||(/\.txt$/i.test(file.name)?'text/plain':'');
   if(mime.startsWith('video/')||/\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(file.name||'')){invalidateAttachment(uiText('Видео пока не поддерживается этим ИИ. Файл не отправлен, API не вызван.'));updateComposer();return;}
   attachmentLoading=true;rememberAttachmentIntent();updateComposer();
   try{
-   const max=mime==='text/plain'?caps.textMax:caps.imageMax;
-   if(!caps.formats.includes(mime)||!Number.isSafeInteger(max)||file.size<1||file.size>max)throw Error(uiText('Недопустимый формат или размер файла'));
-   const raw=new Uint8Array(await file.arrayBuffer());
+   const max=officeMime?officeCap?.maxBytes:mime==='text/plain'?caps.textMax:caps.imageMax;
+   if((officeMime?(!officeCap?.formats.includes(mime)||!!file.type&&file.type!=='application/octet-stream'&&file.type!==mime):!caps.formats.includes(mime))||!Number.isSafeInteger(max)||file.size<1||file.size>max)throw Error(uiText('Недопустимый формат или размер файла'));
+   let raw=new Uint8Array(await file.arrayBuffer());
    if(!current()||serial!==attachmentSerial)return;
    if(!analysisCap()||analysisCap().model!==caps.model)throw Error('capability changed');
    if(raw.length!==file.size)throw Error(uiText('Недопустимый формат или размер файла'));
-   const doc=mime==='text/plain'?new TextDecoder('utf-8',{fatal:true}).decode(raw):null;
+   let sentMime=mime,doc=null;if(officeMime){const mod=await loadAiOfficeModule();doc=await mod.extractOfficeInput(raw,mime,{textMax:caps.textMax});raw=new TextEncoder().encode(doc);sentMime='text/plain';if(!officeInputCap(analysisCap()))throw Error('office not available');}else if(mime==='text/plain')doc=new TextDecoder('utf-8',{fatal:true}).decode(raw);
    if(doc!==null&&(!doc.trim()||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(doc)||doc.includes('SVYAZ_E2EE1:')))throw Error(uiText('Недопустимый формат или размер файла'));
    if(mime==='image/png'&&(![137,80,78,71,13,10,26,10].every((v,i)=>raw[i]===v)||raw.length<45)||mime==='image/jpeg'&&(raw[0]!==255||raw[1]!==216||raw[2]!==255||raw.at(-2)!==255||raw.at(-1)!==217))throw Error(uiText('Недопустимый формат или размер файла'));
-   const base64=aiAnalysisB64(raw);if(mime!=='text/plain')await aiAnalysisDecodeImage(mime,raw,base64,p);
+   const base64=aiAnalysisB64(raw);if(sentMime!=='text/plain')await aiAnalysisDecodeImage(sentMime,raw,base64,p);
    if(!current()||serial!==attachmentSerial)return;
    if(!analysisCap()||analysisCap().model!==caps.model)throw Error('capability changed');
-   attachment={mime,base64,model:caps.model,name:String(file.name).slice(0,120),size:raw.length,text:doc};paintAttachment();
+   attachment={mime:sentMime,base64,model:caps.model,name:String(file.name).slice(0,120),size:raw.length,text:doc,office:!!officeMime};paintAttachment();
   }catch(e){if(current()&&serial===attachmentSerial){invalidateAttachment(uiText(e?.message==='grok_min_image'?'Фото слишком маленькое для Grok: обе стороны от 8 пикселей, всего от 512. Выбери другое фото или убери файл.':'Файл не готов к отправке. Выбери другой или убери файл.'));updateComposer();}}
   finally{if(current()&&serial===attachmentSerial){attachmentLoading=false;updateComposer();}}
  };
@@ -2050,8 +2055,8 @@ async function showAiDialog(p,before=null){
   field.disabled=!usable;send.disabled=!usable||loading||attachmentLoading||!!attachmentIssue||!field.value.trim();
   setup.hidden=!data||!!data.config?.configured;
   compose.hidden=!!data&&!data.config?.configured;
-  const cap=analysisCap();if(attachment&&(!cap||cap.model!==attachment.model)){invalidateAttachment(uiText('Файл не готов к отправке. Выбери другой или убери файл.'));send.disabled=true;}
-  plus.hidden=!cap;plus.disabled=!usable||loading||attachmentLoading;attachmentInput.accept=cap?.formats.join(',')||'';
+  const cap=analysisCap();if(attachment&&(!cap||cap.model!==attachment.model||attachment.office&&!officeInputCap(cap))){invalidateAttachment(uiText('Файл не готов к отправке. Выбери другой или убери файл.'));send.disabled=true;}
+  plus.hidden=!cap;plus.disabled=!usable||loading||attachmentLoading;attachmentInput.accept=cap?[...cap.formats,...(officeInputCap(cap)?.formats||[])].join(','):'';
   send.setAttribute('aria-label',uiText(attachment?'Отправить файл выбранному ИИ':'Отправить'));
   if(!imageCap()||!field.value.trim()||attachment||attachmentLoading||attachmentIssue)clearImageConsent();
   if(officeConfirmation&&!validOfficeConfirmation(officeConfirmation))clearOfficeConsent();
@@ -2216,7 +2221,7 @@ async function showAiDialog(p,before=null){
   if(officeConfirm&&!validOfficeConfirmation(officeConfirm)){clearOfficeConsent();return;}
   const requestPrompt=officeConfirm?.prompt||text;
   if(officeConfirm)clearOfficeConsent();
-  const chosen=attachment;if(chosen&&(!analysisCap()||analysisCap().model!==chosen.model))return;
+  const chosen=attachment;if(chosen&&(!analysisCap()||analysisCap().model!==chosen.model||chosen.office&&!officeInputCap(analysisCap())))return;
   const previous=aiDialogDrafts.get(p),draft=!chosen&&previous?.text===field.value&&previous.artifactType===artifactType&&previous.officePrompt===officeConfirm?.prompt&&previous.officeModel===officeConfirm?.model?previous:{text:field.value,id:id(),artifactType,...(officeConfirm?{officePrompt:requestPrompt,officeModel:officeConfirm.model}:{})};
   recovery=null;recoveryButton.hidden=true;if(chosen){aiDialogDrafts.delete(p);clearAttachment();}else aiDialogDrafts.set(p,draft);aiDialogBusy.add(p);sending=true;pending={id:draft.id,text};field.value='';live.textContent=uiText('ИИ отвечает…');updateComposer();paintHistory();scrollBottom();
   let refreshAfter=false;
@@ -2772,7 +2777,7 @@ function renderContacts(){
  const hasHistory=c=>last(c)>0||c.unread>0||!!chatCache.get(c.id)?.items.length||!!(storageByChat[c.id]?.text.count||storageByChat[c.id]?.media.count);
  const markedAgent=c=>typeof agentCheckForContact==='function'&&!!agentCheckForContact(c);
  const visible=isChats?contacts.filter(c=>aiDialogFilterAllows('personal')&&c.peer&&contactMatches(c,q)&&hasHistory(c)&&(homePersonalFilter!=='unread'||Number(c.unread)>0)):uniqueContactCards(contacts,q,contactMatches).filter(c=>contactDirectoryFilter==='all'||contactDirectoryFilter==='agents'&&markedAgent(c)||contactDirectoryFilter==='people'&&!markedAgent(c));
- visible.sort(isChats?(a,b)=>last(b)-last(a): (a,b)=>Number(markedAgent(b))-Number(markedAgent(a))||(a.name||'').localeCompare(b.name||'','ru'));
+ visible.sort(isChats?(a,b)=>last(b)-last(a): (a,b)=>Number(markedAgent(b))-Number(markedAgent(a))||(a.name||'').localeCompare(b.name||'',uiLocale()));
  const sig=JSON.stringify([homeSection,active,q,isChats?null:contactDirectoryFilter,aiDialogFilter,homePersonalFilter,homeUnreadFilters,homeGroupUnreadSupported,homeAiUnreadSupported,groupCards,isChats?aiChats:aiContacts,!isChats&&aiDialogEntry,receiverCards.map(s=>[s.id,s.name,s.lastReceived,s.category,s.deliveryMode,s.unreadCount,s.urgentCount]),visible.map(c=>[c.id,c.name,c.peer,c.archived,c.unread,c.profile_version,c.avatar_present,markedAgent(c),last(c),chatWeight(c.id),isChats?callUsageByContact[c.id]||0:contactCallBytes(contacts,c.peer,callUsageByContact)])]);
  if(contactRenderSig===sig){if(typeof syncHomeChatSelection==='function')syncHomeChatSelection();if(typeof agentCheckTick==='function')agentCheckTick();return;}contactRenderSig=sig;const scroll=list.scrollTop;list.replaceChildren();
  if(groupMode){appendHomeGroupCards(list,groupCards,q);list.scrollTop=scroll;if(typeof syncHomeChatSelection==='function')syncHomeChatSelection();return;}
@@ -2800,26 +2805,85 @@ function select(c,open=true){if(open&&typeof desktopChatNavigation==='function')
 // Ordinary direct message actions. Context captures exact contact, session and
 // message bytes; a stale menu cannot mutate a replaced contact or message.
 function messageActionContext(c,m){
- return {session:key,epoch:syncSession,contact:c.id,peer:c.peer,archived:!!c.archived,id:m.id,body:m.body,direction:m.direction,delivered:!!m.delivered,media:m.media?.digest||null};
+ return {session:key,epoch:syncSession,contact:c.id,peer:c.peer,archived:!!c.archived,secure:!!c.e2ee_secure,local:c.e2ee_local||null,remote:c.e2ee_remote||null,id:m.id,body:m.body,display:m.e2eeDisplay||null,direction:m.direction,delivered:!!m.delivered,media:m.media?.digest||null};
 }
 function messageActionCurrent(x){
  if(!x||!key||key!==x.session||syncSession!==x.epoch||syncTransition||document.hidden||active!==x.contact)return null;
- const c=contacts.find(c=>c.id===x.contact&&c.peer===x.peer&&!!c.archived===x.archived),m=messages.find(m=>m.id===x.id);
- return c&&m&&m.body===x.body&&m.direction===x.direction&&!!m.delivered===x.delivered&&(m.media?.digest||null)===x.media?{c,m}:null;
+ const c=contacts.find(c=>c.id===x.contact&&c.peer===x.peer&&!!c.archived===x.archived&&!!c.e2ee_secure===x.secure&&(c.e2ee_local||null)===x.local&&(c.e2ee_remote||null)===x.remote),m=messages.find(m=>m.id===x.id);
+ return c&&m&&m.body===x.body&&(m.e2eeDisplay||null)===x.display&&m.direction===x.direction&&!!m.delivered===x.delivered&&(m.media?.digest||null)===x.media?{c,m}:null;
 }
-function messageActionPlain(c,m){return !m.media&&!m.e2eeDisplay&&!c.e2ee_secure&&!c.e2ee_local&&!c.e2ee_remote&&typeof m.body==='string'&&!m.body.startsWith(securePrefix)&&!parseAgentLabel(m.body);}
+// Classify actual message bytes separately from contact protection. A pending
+// key exchange does not make an already-visible raw plaintext message encrypted.
+function messageActionPlain(c,m){return !m.media&&!m.e2eeDisplay&&typeof m.body==='string'&&!m.body.startsWith(securePrefix)&&!parseAgentLabel(m.body);}
 function messageActionSafeQuote(text){
  return typeof text==='string'&&!!text.trim()&&!text.includes(securePrefix)&&!gptMention.test(text)&&hideGptSecrets(text)===text&&(!key||!text.includes(key));
 }
 function messageActionComposerFree(contact,allowDraft=false){
  if(busy||inlineRecord||recordUpload?.contact===contact||mediaUploadDrafts.has(contact)||recordDrafts.has(contact))return false;
  ordinaryRemember();const row=ordinaryDrafts.get(contact);
- return !row?.retry&&(allowDraft||!row?.text?.trim());
+ return !row?.retry&&(allowDraft||!row?.text);
 }
 function messageActionMediaQuote(m){return uiText(m.media?.mime?.startsWith('audio/')?'Голосовое сообщение':m.media?.mime?.startsWith('image/')?'Фото':m.media?.mime?.startsWith('video/')?'Видео':'Вложение');}
+// Shared direct/group menu: one catalog, native buttons and text labels.
+const messageActionGlyphs={'Ответить':'action.reply','Переслать':'action.forward','Копировать':'action.copy','Изменить у себя':'action.pencil','Отправить исправление':'action.pencil','Удалить у себя':'record.trash','Поделиться…':'gallery.share','Выбрать':'action.select','Открыть / сохранить':'gallery.save'};
+function messageActionButton(name,fn,cl=''){
+ const button=btn(uiText(name),fn,cl);button.setAttribute('role','menuitem');
+ const glyph=typeof createUiGlyph==='function'?createUiGlyph(messageActionGlyphs[name],19):null;
+ if(glyph){glyph.setAttribute('stroke-width','1.5');button.prepend(glyph);}return button;
+}
+// External sharing is deliberately stricter than local copying: do not pass
+// credentials, invitations, private server addresses or any link to another app.
+function messageExternalSafe(text){return messageActionSafeQuote(text)&&!/(?:https?:|www\.|workers\.dev|(?:^|\s)[a-z][a-z0-9+.-]*:\/\/|#\w+=)/i.test(text);}
+function messageNativeShare(data){
+ try{return typeof navigator!=='undefined'&&typeof navigator.share==='function'&&(typeof navigator.canShare!=='function'?(!data.files):navigator.canShare(data)===true);}catch{return false;}
+}
+// Re-read the local key record on the final click. Another tab can pin a
+// contact while the preview is open, before its server/contact cache updates.
+async function messageExportAllowed(contact,current){
+ if(!current())return false;
+ if(contact!==null){
+  let protectedNow=true;
+  try{protectedNow=await e2eeRequiresProtection(contact);}catch{}
+  if(!current())return false;
+  if(protectedNow){toast(uiText('Передача остановлена: чат защищён или проверка ключей недоступна.'));return false;}
+ }
+ return current();
+}
+function messageExportActivated(current){
+ if(!current())return false;
+ if(typeof navigator!=='undefined'&&navigator.userActivation?.isActive===false){toast(uiText('Браузер не разрешил действие после проверки защиты. Попробуй ещё раз или выбери другое доступное действие.'));return false;}
+ return true;
+}
+async function messageExternalShare(data,current){
+ if(!messageExportActivated(current)||!messageNativeShare(data))return;
+ // Native share is attempted only if transient activation survived the fresh
+ // protection read. Do not substitute automatic clipboard/download on failure.
+ try{await navigator.share(data);}catch(error){if(current()&&error?.name!=='AbortError')toast(uiText('Не удалось открыть системное меню. Используй копирование или сохранение.'));}
+}
+function openMessageSelection(rows,initial,current,forward,shareOnly=false,sourceContact=null){
+ // Explicitly choose from the currently loaded transcript, not unseen history.
+ const options=rows.filter(r=>messageActionSafeQuote(r.text)).slice(-100);
+ if(!current()||!options.some(r=>r.id===initial))return;
+ const choices=new Set([initial]),list=node('div',undefined,'message-selection-list'),preview=node('div',undefined,'message-action-preview'),count=node('small','','message-selection-count');
+ const alive=()=>current()&&!document.hidden&&$('modal').open&&list.isConnected!==false;
+ const selected=()=>options.filter(r=>choices.has(r.id));
+ const valid=()=>alive()&&selected().length>0&&selected().every(r=>r.current());
+ const content=()=>selected().map(r=>r.text).join('\n\n');
+ const send=btn(uiText('Переслать'),()=>{if(valid()&&content().length<=3900)forward(content(),()=>current()&&selected().every(r=>r.current()));},'primary');
+ const exportSnapshot=()=>{
+  if(!valid()||content().length>3900||!messageExternalSafe(content()))return null;
+  const chosen=selected(),text=content(),snapshotCurrent=()=>valid()&&choices.size===chosen.length&&chosen.every(r=>choices.has(r.id)&&r.current())&&content()===text;
+  return {text,current:snapshotCurrent};
+ };
+ const share=btn(uiText('Поделиться…'),async()=>{const x=exportSnapshot();if(!x||!await messageExportAllowed(sourceContact,x.current)||!x.current())return;return messageExternalShare({text:x.text},x.current);});
+ const clipboard=btn(uiText('Скопировать выбранное'),async()=>{const x=exportSnapshot();if(!x||!await messageExportAllowed(sourceContact,x.current)||!messageExportActivated(x.current))return;try{await navigator.clipboard.writeText(x.text);if(x.current())toast(uiText('Скопировано'));}catch{if(x.current())toast(uiText('Не удалось скопировать сообщение. Выдели текст вручную.'));}});
+ const update=()=>{const text=content(),ok=valid()&&text.length<=3900,external=ok&&messageExternalSafe(text);count.textContent=uiText('Выбрано: ')+choices.size;preview.textContent=text;send.disabled=!ok;share.hidden=!external||!messageNativeShare({text});clipboard.hidden=!external||!navigator.clipboard?.writeText;};
+ for(const r of options){const box=node('input');box.type='checkbox';box.checked=choices.has(r.id);const label=node('label',undefined,'message-selection-row');label.append(box,node('span',r.text));box.onchange=()=>{if(!alive())return;if(box.checked){if(choices.size>=20){box.checked=false;return;}choices.add(r.id);}else choices.delete(r.id);update();};list.append(label);}
+ modal(uiText(shareOnly?'Поделиться…':'Выбрать сообщения'),node('small',uiText('До 20 обычных сообщений, всего до 3900 символов. Перед отправкой проверь текст.')),list,count,preview,node('small',uiText('Поделиться — передача текста в другое приложение по твоему выбору.')), ...(shareOnly?[]:[send]),share,clipboard,btn(uiText('Отмена'),modalBack));update();
+}
 function messageActionList(...buttons){const list=node('div',undefined,'message-actions-list');list.append(...buttons);return list;}
 async function messageActionReply(x,menuCurrent=()=>true){
- if(!menuCurrent())return;const v=messageActionCurrent(x);if(!v||v.c.archived||(!messageActionPlain(v.c,v.m)&&!v.m.media)||v.c.e2ee_secure||v.c.e2ee_local||v.c.e2ee_remote)return;
+ if(!menuCurrent())return;const v=messageActionCurrent(x);if(!v||v.c.archived||(!messageActionPlain(v.c,v.m)&&!v.m.media)||v.c.e2ee_secure)return;
  if(!messageActionComposerFree(x.contact,true)||await e2eeRequiresProtection(x.contact)||!messageActionCurrent(x)||!menuCurrent()){toast(uiText('Сначала заверши текущую отправку или защищённый чат.'));return;}
  const source=v.m.media?'['+messageActionMediaQuote(v.m)+']':v.m.body;
  const draft=$('message').value;
@@ -2827,77 +2891,155 @@ async function messageActionReply(x,menuCurrent=()=>true){
  const chars=Array.from(source),preview=chars.length>240?chars.slice(0,237).join('')+'…':source;
  const next=preview.split(/\r?\n/).map(x=>'> '+x).join('\n')+'\n\n'+draft;
  if(next.length>4000){toast(uiText('Цитата и черновик превышают 4000 символов'));return;}
- closeModal();if(!messageActionCurrent(x))return;setComposerText(next);$('message').focus();
+ closeDirectMessageActions();if(!messageActionCurrent(x))return;setComposerText(next);$('message').focus();
 }
-// Shared with group forwarding. All transfers are visible text drafts; no
-// provider call or send is triggered by opening/picking/confirming this sheet.
-function openMessageForwardText(text,sourceIdentityValid=()=>true){
+// Shared with group forwarding. Explicit preview confirmation dispatches only
+// ordinary text via the native composer. Never auto-forward attachments/AI/keys.
+function openMessageForwardText(text,sourceIdentityValid=()=>true,sourceContext=null){
  const session=key,epoch=syncSession;
- const current=()=>!!key&&key===session&&syncSession===epoch&&!syncTransition&&!document.hidden&&sourceIdentityValid();
+ const sessionCurrent=()=>!!key&&key===session&&syncSession===epoch&&!syncTransition&&!document.hidden;
+ const sourceContactCurrent=()=>!sourceContext||contacts.some(c=>c.id===sourceContext.contact&&c.peer===sourceContext.peer&&!c.archived&&!c.e2ee_secure&&(c.e2ee_local||null)===sourceContext.local&&(c.e2ee_remote||null)===sourceContext.remote);
+ const current=()=>sessionCurrent()&&sourceContactCurrent()&&sourceIdentityValid();
+ const protectionCurrent=async target=>!(sourceContext&&await e2eeRequiresProtection(sourceContext.contact))&&!(await e2eeRequiresProtection(target));
  if(!current()||!messageActionSafeQuote(text)){toast(uiText('Сообщение нельзя переслать автоматически.'));return false;}
  const forward=uiText('Пересланное сообщение')+':\n'+text.trim();
  if(forward.length>4000){toast(uiText('Сообщение слишком длинное для пересылки'));return false;}
- const candidates=contacts.filter(c=>c.peer&&!c.archived&&!c.e2ee_secure&&!c.e2ee_local&&!c.e2ee_remote);
- let picker=null;const pickCurrent=()=>current()&&$('modal').open&&$('modal-title').textContent===uiText('Выбрать получателя')&&picker?.isConnected!==false;
+ const eligible=c=>c.peer&&!c.archived&&!c.e2ee_secure&&!c.e2ee_local&&!c.e2ee_remote;
+ const picker=messageActionList(),search=node('input'),empty=node('p',uiText('Нет доступных контактов для пересылки'));
+ search.type='search';search.placeholder=uiText('Поиск получателя');search.setAttribute('aria-label',search.placeholder);search.maxLength=120;search.autocomplete='off';
+ const pickCurrent=()=>current()&&$('modal').open&&$('modal-title').textContent===uiText('Выбрать получателя')&&picker.isConnected!==false;
  const selectRecipient=c=>{
   if(!pickCurrent())return;
-  const target=()=>contacts.find(x=>x.id===c.id&&x.peer===c.peer&&!x.archived&&!x.e2ee_secure&&!x.e2ee_local&&!x.e2ee_remote);
+  const target=()=>contacts.find(x=>x.id===c.id&&x.peer===c.peer&&(x.name||'')===(c.name||'')&&eligible(x));
   if(!target())return;
   const preview=node('div',forward,'message-action-preview'),previewCurrent=()=>current()&&$('modal').open&&$('modal-title').textContent===uiText('Переслать сообщение')&&preview.isConnected!==false;
-  modal(uiText('Переслать сообщение'),node('p',uiText('Получатель: ')+(c.name||uiText('Контакт'))),preview,node('small',uiText('Откроется черновик. Сообщение уйдёт только после нажатия отправки.')),btn(uiText('Открыть черновик'),async()=>{
-   if(!previewCurrent()||!target())return;
-   if(!messageActionComposerFree(c.id,false)||await e2eeRequiresProtection(c.id)||!previewCurrent()||!target()||!messageActionComposerFree(c.id,false)){toast(uiText('У получателя есть черновик, незавершённая отправка или защищённый чат.'));return;}
-   closeModal();const fresh=target();if(key!==session||syncSession!==epoch||!fresh)return;
-   select(fresh,true);if(active!==fresh.id||$('message').value.trim())return;setComposerText(forward);$('message').focus();
-  },'primary'),btn(uiText('Назад'),modalBack));
+  let submitting=false,committed=false;
+  const send=btn(uiText('Отправить'),async()=>{
+   if(submitting||committed||!previewCurrent()||!target())return;submitting=true;
+   try{
+    if(!messageActionComposerFree(c.id,false)||!await protectionCurrent(c.id)||!previewCurrent()||!target()||!messageActionComposerFree(c.id,false)){toast(uiText('У получателя есть черновик, незавершённая отправка или защищённый чат.'));return;}
+    if(typeof $('composer').onsubmit!=='function'){toast(uiText('Не удалось начать пересылку.'));return;}
+    committed=true;closeModal();const fresh=target();if(!sessionCurrent()||!sourceContactCurrent()||!fresh)return;
+    select(fresh,true);
+    if(active!==fresh.id||!sessionCurrent()||!target()||$('message').value||!messageActionComposerFree(c.id,false)){toast(uiText('Не удалось начать пересылку.'));return;}
+    setComposerText(forward);
+    // The native submit captures exact draft/peer immediately. Its final guard
+    // runs after async encryption preparation, before the first network send.
+    await $('composer').onsubmit({preventDefault(){},mediaCaption:true,forwardGuard:{
+     current:()=>sessionCurrent()&&sourceContactCurrent()&&active===c.id&&!!target(),
+     protection:()=>protectionCurrent(c.id)
+    }});
+   }finally{submitting=false;}
+  },'primary');
+  modal(uiText('Переслать сообщение'),node('p',uiText('Получатель: ')+(c.name||uiText('Контакт'))),node('small',c.peer),preview,node('small',uiText('Сообщение уйдёт после нажатия «Отправить».')),send,btn(uiText('Назад'),modalBack));
  };
- picker=messageActionList(...candidates.map(c=>btn(c.name||uiText('Контакт'),()=>selectRecipient(c))),...(candidates.length?[]:[node('p',uiText('Нет доступных контактов для пересылки'))]));modal(uiText('Выбрать получателя'),node('small',uiText('Отправка только после проверки текста и получателя.')),picker,btn(uiText('Отмена'),modalBack));
+ const paint=()=>{
+  if(!pickCurrent())return;
+  const q=search.value.trim().toLocaleLowerCase(uiLocale());
+  const candidates=contacts.filter(c=>eligible(c)&&(!q||(c.name||uiText('Контакт')).toLocaleLowerCase(uiLocale()).includes(q)||c.peer.toLocaleLowerCase(uiLocale()).includes(q)));
+  picker.replaceChildren(...candidates.map(c=>{const choice={...c},b=btn(c.name||uiText('Контакт'),()=>selectRecipient(choice));b.append(node('small',c.peer,'message-forward-peer'));b.setAttribute('aria-label',(c.name||uiText('Контакт'))+' · '+c.peer);return b;}),...(candidates.length?[]:[empty]));
+ };
+ // Initial render must occur only after the actual modal is mounted.
+ search.oninput=paint;
+ modal(uiText('Выбрать получателя'),search,node('small',uiText('Отправка только после проверки текста и получателя.')),picker,btn(uiText('Отмена'),modalBack));paint();
  return true;
 }
 function messageActionLocalMutation(x,action){
  const v=messageActionCurrent(x);if(!v||v.c.archived||v.m.direction==='out'&&!v.m.delivered)return;
  const edit=action==='edit';
- if(edit&&(!messageActionPlain(v.c,v.m)||v.m.direction!=='out'||!Object.hasOwn(v.m,'local_edited_at')))return;
+ if(edit&&(v.c.e2ee_secure||!messageActionPlain(v.c,v.m)||v.m.direction!=='out'||!Object.hasOwn(v.m,'local_edited_at')))return;
  const field=edit?node('textarea'):null,notice=edit?uiText('Текст изменится только на твоём сервере. У собеседника останется исходное сообщение.'):uiText('Сообщение исчезнет только на твоём сервере. У собеседника останется его копия.');
  if(field){field.value=v.m.body;field.maxLength=4000;field.setAttribute('aria-label',uiText('Изменить у себя'));}
  const confirmButton=btn(edit?uiText('Сохранить у себя'):uiText('Удалить у себя'),async()=>{
   const mutationCurrent=()=>!!messageActionCurrent(x)&&$('modal').open&&confirmButton.isConnected!==false;const now=messageActionCurrent(x);if(!now||!mutationCurrent())return;
   const body={action,scope:'local',confirm:true,contact:x.contact,id:x.id,...(edit?{expected:x.body,text:field.value.trim()}:{})};
-  if(edit&&(!body.text||body.text.length>4000||!messageActionPlain(now.c,now.m)||await e2eeRequiresProtection(x.contact)||!mutationCurrent()))return;
+  if(edit&&(!body.text||body.text.length>4000||now.c.e2ee_secure||!messageActionPlain(now.c,now.m)||await e2eeRequiresProtection(x.contact)||!mutationCurrent()))return;
   const result=await api('message-local',body);if(result?.ok!==true||result.scope!=='local')throw Error(uiText('Не удалось изменить локальную копию'));
   if(key!==x.session||syncSession!==x.epoch)return;
   chatCache.delete(x.contact);chatFetches.delete(x.contact);if(active===x.contact){if(messageActionCurrent(x)){messages=edit?messages.map(m=>m.id===x.id?{...m,body:body.text,local_edited_at:result.editedAt}:m):messages.filter(m=>m.id!==x.id);renderMessages(true);}if(confirmButton.isConnected!==false&&$('modal').open)closeModal();await refresh(true);}
  },edit?'primary':'danger');
  modal(edit?uiText('Изменить у себя'):uiText('Удалить у себя?'),node('p',notice),...(field?[field]:[]),confirmButton,btn(uiText('Отмена'),modalBack));
 }
-function openDirectMessageActions(x){
- const v=messageActionCurrent(x);if(!v||$('modal').open||!ordinaryHistoryVisible())return false;
- const {c,m}=v,plain=messageActionPlain(c,m),buttons=[],list=messageActionList();
- const menuCurrent=()=>!!messageActionCurrent(x)&&$('modal').open&&$('modal-title').textContent===uiText('Действия с сообщением')&&list.isConnected!==false;
- if(plain)buttons.push(btn(uiText('Копировать'),async()=>{if(!menuCurrent())return;try{await navigator.clipboard.writeText(m.body);if(menuCurrent())closeModal();toast(uiText('Скопировано'));}catch{toast(uiText('Не удалось скопировать сообщение. Выдели текст вручную.'));}}));
- if(!c.archived){
-  if(!c.e2ee_secure&&!c.e2ee_local&&!c.e2ee_remote&&(plain||m.media))buttons.push(btn(uiText('Ответить'),()=>messageActionReply(x,menuCurrent)));
-  if(plain&&messageActionSafeQuote(m.body))buttons.push(btn(uiText('Переслать'),async()=>{if(!menuCurrent()||await e2eeRequiresProtection(x.contact)||!menuCurrent())return;openMessageForwardText(m.body,()=>!!messageActionCurrent(x));}));
-  if(plain&&m.direction==='out'&&m.delivered&&Object.hasOwn(m,'local_edited_at'))buttons.push(btn(uiText('Изменить у себя'),()=>{if(menuCurrent())messageActionLocalMutation(x,'edit');}));
-  if(m.direction==='in'||m.delivered)buttons.push(btn(uiText('Удалить у себя'),()=>{if(menuCurrent())messageActionLocalMutation(x,'delete');},'danger'));
- }
+// Lightweight, non-modal menu anchored to the selected bubble. The only
+// full-size sheets are explicit forward/edit/delete follow-up steps.
+let directMessageActions=null;
+function closeDirectMessageActions(restoreFocus=false){
+ const state=directMessageActions;if(!state)return;directMessageActions=null;
+ for(const off of state.cleanup)off();state.menu.remove();state.anchor.setAttribute('aria-expanded','false');
+ if(restoreFocus&&state.anchor.isConnected!==false&&messageActionCurrent(state.x))state.anchor.focus?.({preventScroll:true});
+}
+function directMessageMenuPosition(menu,anchor){
+ const viewport=window.visualViewport,leftEdge=viewport?.offsetLeft||0,topEdge=viewport?.offsetTop||0,width=viewport?.width||window.innerWidth,height=viewport?.height||window.innerHeight;
+ const r=anchor.getBoundingClientRect(),margin=8,gap=6;
+ menu.style.maxWidth=Math.max(1,Math.min(228,width-margin*2))+'px';menu.style.maxHeight=Math.max(40,height-margin*2)+'px';
+ const dimensions=menu.getBoundingClientRect(),above=r.top-topEdge-margin-gap,below=topEdge+height-r.bottom-margin-gap;
+ const placeBelow=below>=dimensions.height||below>=above;
+ const idealTop=placeBelow?r.bottom+gap:r.top-gap-dimensions.height;
+ const top=Math.max(topEdge+margin,Math.min(idealTop,topEdge+height-margin-dimensions.height));
+ const idealLeft=anchor.classList?.contains('out')?r.right-dimensions.width:r.left;
+ const left=Math.max(leftEdge+margin,Math.min(idealLeft,leftEdge+width-margin-dimensions.width));
+ menu.style.left=left+'px';menu.style.top=top+'px';
+}
+function openDirectMessageActions(x,anchor){
+ const v=messageActionCurrent(x);if(!v||!anchor||anchor.isConnected===false||$('modal').open||!ordinaryHistoryVisible())return false;
+ closeDirectMessageActions();
+ const {c,m}=v,plain=messageActionPlain(c,m),list=node('div',undefined,'direct-message-actions message-actions-list'),state={x,anchor,menu:list,cleanup:[]};
+ list.setAttribute('role','menu');list.setAttribute('aria-label',uiText('Действия с сообщением'));
+ const menuCurrent=()=>directMessageActions===state&&!!messageActionCurrent(x)&&anchor.isConnected!==false&&list.isConnected!==false&&!$('modal').open&&ordinaryHistoryVisible();
+ const act=messageActionButton;
+ const copyButton=plain?act('Копировать',async()=>{if(!await messageExportAllowed(x.contact,menuCurrent)||!messageExportActivated(menuCurrent))return;try{await navigator.clipboard.writeText(m.body);if(menuCurrent())closeDirectMessageActions(true);toast(uiText('Скопировано'));}catch{toast(uiText('Не удалось скопировать сообщение. Выдели текст вручную.'));}}):null;
+ const remove=!c.archived&&(m.direction==='in'||m.delivered)?act('Удалить у себя',()=>{if(menuCurrent()){closeDirectMessageActions();messageActionLocalMutation(x,'delete');}},'danger'):null;
+ const canUseDraft=!c.archived&&!c.e2ee_secure&&(plain||m.media),canReply=canUseDraft&&(!!m.media||messageActionSafeQuote(m.body));
+ const populate=allow=>{
+  const items=[];
+  if(allow&&canReply)items.push(act('Ответить',()=>messageActionReply(x,menuCurrent)));
+  if(allow&&plain&&!c.archived&&messageActionSafeQuote(m.body))items.push(act('Переслать',async()=>{if(!menuCurrent()||await e2eeRequiresProtection(x.contact)||!menuCurrent())return;closeDirectMessageActions();openMessageForwardText(m.body,()=>!!messageActionCurrent(x),x);}));
+  if(copyButton)items.push(copyButton);
+  if(allow&&plain&&!c.archived&&m.direction==='out'&&m.delivered&&Object.hasOwn(m,'local_edited_at'))items.push(act('Изменить у себя',()=>{if(menuCurrent()){closeDirectMessageActions();messageActionLocalMutation(x,'edit');}}));
+  if(allow&&m.media&&!c.e2ee_local&&!c.e2ee_remote)items.push(act('Открыть / сохранить',()=>{if(menuCurrent()){closeDirectMessageActions();return openMediaMessage(x.contact,m);}}));
+  const selectable=allow&&plain&&!c.archived&&!c.e2ee_local&&!c.e2ee_remote&&messageActionSafeQuote(m.body);
+  const choose=async shareOnly=>{if(!menuCurrent()||await e2eeRequiresProtection(x.contact)||!menuCurrent())return;const ordinary=messages.filter(item=>messageActionPlain(c,item)&&messageActionSafeQuote(item.body));const rows=ordinary.map(item=>{const snap=messageActionContext(c,item);return {id:item.id,text:item.body,current:()=>!!messageActionCurrent(snap)};});const current=()=>!!messageActionCurrent(x);closeDirectMessageActions();openMessageSelection(shareOnly?rows.filter(r=>r.id===x.id):rows,x.id,current,(text,valid)=>openMessageForwardText(text,valid,x),shareOnly,x.contact);};
+  if(selectable&&messageExternalSafe(m.body)&&messageNativeShare({text:m.body}))items.push(act('Поделиться…',()=>choose(true)));
+  if(remove)items.push(remove);
+  if(selectable)items.push(act('Выбрать',()=>choose(false),'message-select-action'));
+  const explain=(m.media||c.e2ee_secure||(!allow&&canUseDraft))?node('small',uiText('Пересылка доступна только для обычного текста без вложений и защищённых чатов.'),'message-forward-unavailable'):null;list.replaceChildren(...items,...(explain?[explain]:[]));return items;
+ };
+ // Real encryption is never bypassed. For a pending key exchange, first
+ // resolve the local verified-pin state; don't offer a dead transfer action.
+ const needsCheck=canUseDraft&&!!(c.e2ee_local||c.e2ee_remote);
+ let buttons=populate(canUseDraft&&!needsCheck);
  if(!buttons.length)return false;
- list.append(...buttons);modal(uiText('Действия с сообщением'),list);return true;
+ directMessageActions=state;document.body.append(list);anchor.setAttribute('aria-expanded','true');directMessageMenuPosition(list,anchor);
+ const watch=(target,type,fn,opts)=>{target?.addEventListener?.(type,fn,opts);state.cleanup.push(()=>target?.removeEventListener?.(type,fn,opts));};
+ const dismiss=()=>{if(directMessageActions===state)closeDirectMessageActions();};
+ watch(document,'pointerdown',e=>{if(!list.contains(e.target))dismiss();},true);
+ watch($('messages'),'scroll',dismiss,{passive:true});
+ watch(window,'resize',dismiss);watch(window,'pagehide',dismiss);watch(window.visualViewport,'resize',dismiss);
+ watch(document,'visibilitychange',()=>{if(document.hidden)dismiss();});
+ watch(list,'keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();closeDirectMessageActions(true);return;}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+  e.preventDefault();const i=buttons.indexOf(document.activeElement),next=e.key==='Home'?0:e.key==='End'?buttons.length-1:e.key==='ArrowDown'?(i+1)%buttons.length:(i<=0?buttons.length-1:i-1);buttons[next]?.focus?.({preventScroll:true});
+ });
+ buttons[0]?.focus?.({preventScroll:true});
+ if(needsCheck)void e2eeRequiresProtection(x.contact).then(isProtected=>{if(!isProtected&&menuCurrent()){const focused=document.activeElement;buttons=populate(true);directMessageMenuPosition(list,anchor);if(buttons.includes(focused))focused.focus?.({preventScroll:true});else buttons[0]?.focus?.({preventScroll:true});}}).catch(()=>{});
+ return true;
 }
 function installDirectMessageActions(bubble,c,m){
  const x=messageActionContext(c,m);let timer=0,press=null,opened=false;
  const stop=()=>{clearTimeout(timer);timer=0;press=null;bubble.removeAttribute?.('data-message-action-press');};
- const ignored=e=>!!e.target?.closest?.('button,a,input,textarea,video,audio,select,[contenteditable="true"]')||((document.getSelection?.()?.isCollapsed===false)&&String(document.getSelection()).trim());
- const open=()=>bubble.isConnected!==false&&openDirectMessageActions(x);
- bubble.tabIndex=0;bubble.setAttribute('aria-haspopup','dialog');bubble.setAttribute('aria-keyshortcuts','Shift+F10');
+ const interactive=e=>!!e.target?.closest?.('button,a,input,textarea,video,audio,select,[contenteditable="true"]');
+ const ignored=e=>interactive(e)||((document.getSelection?.()?.isCollapsed===false)&&String(document.getSelection()).trim());
+ const open=()=>bubble.isConnected!==false&&openDirectMessageActions(x,bubble);
+ bubble.tabIndex=0;bubble.setAttribute('aria-haspopup','menu');bubble.setAttribute('aria-expanded','false');bubble.setAttribute('aria-keyshortcuts','Shift+F10');
  bubble.addEventListener('pointerdown',e=>{stop();opened=false;if(e.isPrimary===false||e.button!==0||!['touch','pen'].includes(e.pointerType)||ignored(e))return;bubble.setAttribute('data-message-action-press','1');press={id:e.pointerId,x:e.clientX,y:e.clientY,top:$('messages').scrollTop};const p=press;timer=setTimeout(()=>{if(press===p&&Math.abs($('messages').scrollTop-p.top)<2&&!ignored(e)){opened=open();}stop();},520);},{passive:true});
  bubble.addEventListener('pointermove',e=>{if(press&&e.pointerId===press.id&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>9)stop();},{passive:true});
  for(const type of ['pointerup','pointercancel','pointerleave'])bubble.addEventListener(type,stop,{passive:true});
- bubble.addEventListener('contextmenu',e=>{stop();if(ignored(e))return;if(opened||open()){e.preventDefault();opened=false;}});
+ bubble.addEventListener('contextmenu',e=>{stop();if(interactive(e))return;if((opened&&directMessageActions?.anchor===bubble)||open()){e.preventDefault();opened=false;}});
  bubble.addEventListener('keydown',e=>{if(e.target!==bubble||!(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'))return;if(open())e.preventDefault();});
 }
 
-function renderMessages(force=false,prepend=false){const c=contacts.find(c=>c.id===active);const sig=JSON.stringify([active,messages,more,c?.peer,chatCache.has(active),ownAvatarVersion,c?.profile_version,me,c?.name]);if(!force&&sig===lastSignature)return;lastSignature=sig;const area=$('messages'),historyState=ordinaryHistoryState(area),anchor=historyState.follow?null:ordinaryHistoryAnchor(area);resetInlinePreviewObserver(true);area.replaceChildren();if(!c||!c.peer){const empty=node('div',undefined,'empty');empty.append(brandCloudElement(),node('h2',c?uiText('Приглашение создано'):uiText('Начните общение')),node('p',c?uiText('Передайте ссылку владельцу другого сервера.'):uiText('Добавьте контакт по приглашению или отправьте своё.')));if(c)empty.append(btn(uiText('Приглашение и QR-код'),async()=>{const d=await api('invitation',{id:c.id});modal(uiText('Приглашение'),node('p',uiText('Отправьте эту ссылку контакту. На ней есть установка сервера и подключение к тебе.')),...inviteOptions(d.link));},'primary'));area.append(empty);return;}if(more)area.append(btn(uiText('Загрузить предыдущие'),async()=>{const contact=active;ordinaryHistoryPause();const d=await fetchOlderChat(contact);if(!d||active!==contact||chatCache.get(contact)!==d||currentChatTag(contact)!==d.tag)return;messages=d.items;more=d.more;renderMessages(false,true);},'older'));if(!messages.length){const empty=node('div',undefined,'empty');empty.append(brandCloudElement(),node('h2',chatCache.has(c.id)?uiText('Напишите первое сообщение'):uiText('Загружаем переписку…')));area.append(empty);}let day='';for(const m of messages){const d=new Date(m.created),label=d.toLocaleDateString(uiLocale(),{day:'numeric',month:'long',year:'numeric'});if(label!==day){day=label;area.append(node('div',day,'day'));}const raw=m.displayBody??m.body,agent=!m.media?parseAgentLabel(raw):null;const row=node('div',undefined,'message-row '+m.direction+(agent?' agent-row':''));row.dataset.messageId=m.id;const avatar=agent?aiAvatar(agent.provider):node('span',undefined,'avatar message-avatar');if(!agent){const mine=m.direction==='out',name=mine?me:(c.name||'?');paintAvatar(avatar,(name||'?').slice(0,1).toUpperCase(),mine?null:c.id,mine?ownAvatarVersion:c.profile_version,mine?ownAvatarPresent:!!c.avatar_present);avatar.title=name;}const item=node('div',m.media||agent?undefined:raw,'bubble '+m.direction);if(agent){const label=node('span',agentInfo[agent.provider].name+' · '+(m.direction==='out'?me:(c.name||agent.owner)),'agent-message-name');label.title=uiText('Пометка ответа ИИ от владельца сервера');item.append(label,node('span',agent.body,'agent-message-body'));}if(m.media)renderMediaBubble(item,c.id,m);const stamp=node('small',d.toLocaleTimeString(uiLocale(),{hour:'2-digit',minute:'2-digit'})+(m.direction==='out'&&!m.delivered?uiText(' · ожидание'):''));if(m.direction==='out'&&m.delivered){const tick=node('span',undefined,'delivery-check'+(m.peer_read_at?' read-check':''));if(m.peer_read_at){const when=readReceiptLabel(m.created,m.peer_read_at);tick.title=uiText('Прочитано ')+new Date(m.peer_read_at).toLocaleString(uiLocale());tick.setAttribute('aria-label',tick.title);const checks=node('span',undefined,'double-check');checks.append(uiIcon('check',13),uiIcon('check',13));tick.append(checks,node('span',when,'read-time'));}else{tick.title=uiText('Доставлено, прочтение не подтверждено');tick.setAttribute('aria-label',tick.title);tick.append(uiIcon('check',13));}stamp.append(' · ',tick);}if(!m.media&&m.e2eeDisplay==='verified'){const lock=node('span',undefined,'message-lock');lock.append(uiIcon('lock',13));lock.title=uiText('Сообщение расшифровано проверенным ключом');lock.setAttribute('aria-label',lock.title);stamp.prepend(lock);}else if(!m.media&&c?.e2ee_secure&&!m.e2eeDisplay)stamp.prepend(node('span',uiText('Открытый текст · '),'message-plain'));if(m.local_edited_at)stamp.prepend(node('span',uiText('изменено у себя · '),'message-local-edited'));item.append(stamp);if(typeof installDirectMessageActions==='function')installDirectMessageActions(item,c,m);row.append(avatar,item);area.append(row);}if(typeof agentCheckMarker==='function'){const marker=agentCheckMarker(c,'chat');if(marker){area.append(marker);agentCheckTick();}}if(historyState.follow)ordinaryHistoryPin(area,historyState);else ordinaryHistoryRestore(area,historyState,anchor,prepend);}
+function renderMessages(force=false,prepend=false){const c=contacts.find(c=>c.id===active);const sig=JSON.stringify([active,messages,more,c?.peer,chatCache.has(active),ownAvatarVersion,c?.profile_version,me,c?.name]);if(!force&&sig===lastSignature)return;if(typeof closeDirectMessageActions==='function')closeDirectMessageActions();lastSignature=sig;const area=$('messages'),historyState=ordinaryHistoryState(area),anchor=historyState.follow?null:ordinaryHistoryAnchor(area);resetInlinePreviewObserver(true);area.replaceChildren();if(!c||!c.peer){const empty=node('div',undefined,'empty');empty.append(brandCloudElement(),node('h2',c?uiText('Приглашение создано'):uiText('Начните общение')),node('p',c?uiText('Передайте ссылку владельцу другого сервера.'):uiText('Добавьте контакт по приглашению или отправьте своё.')));if(c)empty.append(btn(uiText('Приглашение и QR-код'),async()=>{const d=await api('invitation',{id:c.id});modal(uiText('Приглашение'),node('p',uiText('Отправьте эту ссылку контакту. На ней есть установка сервера и подключение к тебе.')),...inviteOptions(d.link));},'primary'));area.append(empty);return;}if(more)area.append(btn(uiText('Загрузить предыдущие'),async()=>{const contact=active;ordinaryHistoryPause();const d=await fetchOlderChat(contact);if(!d||active!==contact||chatCache.get(contact)!==d||currentChatTag(contact)!==d.tag)return;messages=d.items;more=d.more;renderMessages(false,true);},'older'));if(!messages.length){const empty=node('div',undefined,'empty');empty.append(brandCloudElement(),node('h2',chatCache.has(c.id)?uiText('Напишите первое сообщение'):uiText('Загружаем переписку…')));area.append(empty);}let day='';for(const m of messages){const d=new Date(m.created),label=d.toLocaleDateString(uiLocale(),{day:'numeric',month:'long',year:'numeric'});if(label!==day){day=label;area.append(node('div',day,'day'));}const raw=m.displayBody??m.body,agent=!m.media?parseAgentLabel(raw):null;const row=node('div',undefined,'message-row '+m.direction+(agent?' agent-row':''));row.dataset.messageId=m.id;const avatar=agent?aiAvatar(agent.provider):node('span',undefined,'avatar message-avatar');if(!agent){const mine=m.direction==='out',name=mine?me:(c.name||'?');paintAvatar(avatar,(name||'?').slice(0,1).toUpperCase(),mine?null:c.id,mine?ownAvatarVersion:c.profile_version,mine?ownAvatarPresent:!!c.avatar_present);avatar.title=name;}const item=node('div',m.media||agent?undefined:raw,'bubble '+m.direction);if(agent){const label=node('span',agentInfo[agent.provider].name+' · '+(m.direction==='out'?me:(c.name||agent.owner)),'agent-message-name');label.title=uiText('Пометка ответа ИИ от владельца сервера');item.append(label,node('span',agent.body,'agent-message-body'));}if(m.media)renderMediaBubble(item,c.id,m);const stamp=node('small',d.toLocaleTimeString(uiLocale(),{hour:'2-digit',minute:'2-digit'})+(m.direction==='out'&&!m.delivered?uiText(' · ожидание'):''));if(m.direction==='out'&&m.delivered){const tick=node('span',undefined,'delivery-check'+(m.peer_read_at?' read-check':''));if(m.peer_read_at){const when=readReceiptLabel(m.created,m.peer_read_at);tick.title=uiText('Прочитано ')+new Date(m.peer_read_at).toLocaleString(uiLocale());tick.setAttribute('aria-label',tick.title);const checks=node('span',undefined,'double-check');checks.append(uiIcon('check',13),uiIcon('check',13));tick.append(checks,node('span',when,'read-time'));}else{tick.title=uiText('Доставлено, прочтение не подтверждено');tick.setAttribute('aria-label',tick.title);tick.append(uiIcon('check',13));}stamp.append(' · ',tick);}if(!m.media&&m.e2eeDisplay==='verified'){const lock=node('span',undefined,'message-lock');lock.append(uiIcon('lock',13));lock.title=uiText('Сообщение расшифровано проверенным ключом');lock.setAttribute('aria-label',lock.title);stamp.prepend(lock);}else if(!m.media&&c?.e2ee_secure&&!m.e2eeDisplay)stamp.prepend(node('span',uiText('Открытый текст · '),'message-plain'));if(m.local_edited_at)stamp.prepend(node('span',uiText('изменено у себя · '),'message-local-edited'));item.append(stamp);if(typeof installDirectMessageActions==='function')installDirectMessageActions(item,c,m);row.append(avatar,item);area.append(row);}if(typeof agentCheckMarker==='function'){const marker=agentCheckMarker(c,'chat');if(marker){area.append(marker);agentCheckTick();}}if(historyState.follow)ordinaryHistoryPin(area,historyState);else ordinaryHistoryRestore(area,historyState,anchor,prepend);}
 async function loadMessages(){const current=active;if(!contacts.find(c=>c.id===current)?.peer)return true;const d=await fetchCachedChat(current);if(!d||active!==current||chatCache.get(current)!==d||currentChatTag(current)!==d.tag)return false;messages=d.items;more=d.more;renderMessages();void markRead();return true;}
 
 // Follow latest only while the owner is reading the bottom of this exact chat.
@@ -2955,7 +3097,7 @@ function invalidateSyncMutation(path){
  if(['retry','call-ack','call-usage','call-send','read','groups/read','ai-dialogs/read','grok-access'].includes(path)||path.startsWith('media-part')||path.startsWith('push-'))return;
  syncViewEpoch++;syncToken=null;if(refreshing)syncRerun=true;
 }
-function resetSyncSession(){if(typeof clearOwnerKeyView==='function')clearOwnerKeyView();if(typeof resetChannels==='function')resetChannels();syncSession++;syncTransition=true;syncToken=null;syncContact=null;syncLastFull=0;syncLastSeen=null;syncUnsupportedUntil=0;syncIdle=0;syncFailures=0;syncRerun=false;clearTimeout(syncTimer);syncTimer=0;syncDue=0;syncActivity=Date.now();}
+function resetSyncSession(){if(typeof closeDirectMessageActions==='function')closeDirectMessageActions();if(typeof clearOwnerKeyView==='function')clearOwnerKeyView();if(typeof resetChannels==='function')resetChannels();syncSession++;syncTransition=true;syncToken=null;syncContact=null;syncLastFull=0;syncLastSeen=null;syncUnsupportedUntil=0;syncIdle=0;syncFailures=0;syncRerun=false;clearTimeout(syncTimer);syncTimer=0;syncDue=0;syncActivity=Date.now();}
 function validSync(d){return d?.version===1&&Number.isSafeInteger(d.revision)&&d.revision>=0&&typeof d.token==='string'&&/^[a-f0-9]{32}\.\d+\.[a-f0-9]{32}$/.test(d.token)&&Number(d.token.split('.')[1])===d.revision&&typeof d.unchanged==='boolean';}
 function syncRollback(old,next){return !!old&&(old.token.split('.')[0]!==next.token.split('.')[0]||next.revision<old.revision||(next.revision===old.revision&&next.token!==old.token));}
 function pollDelay(now,activity,idle,failures){if(failures)return Math.min(30000,2500*2**Math.min(failures,4));if(now-activity<30000)return 2500;return [2500,5000,8000,10000][Math.min(idle,3)];}
@@ -3027,13 +3169,13 @@ async function refresh(force=true){
  }
 }
 
-$('back').onclick=()=>{clearInlineGptDraft();gptInlineArea.hidden=true;gptInlineStatus.hidden=true;mediaChosenContact=null;closeMediaViewIfOpen();cancelInlineRecording();clearInlineRecordedPlayers();clearChatSearch();$('app').classList.remove('chat-open');};$('close').onclick=modalBack;$('invite').onclick=showInviteMenu;
+$('back').onclick=()=>{if(typeof closeDirectMessageActions==='function')closeDirectMessageActions();clearInlineGptDraft();gptInlineArea.hidden=true;gptInlineStatus.hidden=true;mediaChosenContact=null;closeMediaViewIfOpen();cancelInlineRecording();clearInlineRecordedPlayers();clearChatSearch();$('app').classList.remove('chat-open');};$('close').onclick=modalBack;$('invite').onclick=showInviteMenu;
 async function pasteInvitation(field,feedback){try{const value=await navigator.clipboard.readText();field.value=value.trim();feedback.textContent='';if(!validInvite(field.value))feedback.textContent=uiText('В буфере нет ссылки-приглашения. Вставь её вручную.');}catch{feedback.textContent=uiText('Нажми на поле и выбери «Вставить».');field.focus();}}
 function invitationEntry(beforeLogin=false){const field=node('input');field.placeholder='https://…/#invite=…';field.autocomplete='off';field.setAttribute('aria-label',uiText('Ссылка-приглашение'));const feedback=node('p',undefined,'error');feedback.setAttribute('role','alert');modal(uiText('Подключиться по приглашению'),node('p',uiText('Вставь приглашение из сообщения. Адрес своего сервера вводить не нужно.')),field,btn(uiText('Вставить из буфера'),()=>pasteInvitation(field,feedback)),feedback,btn(beforeLogin?uiText('Сохранить и войти'):uiText('Подключить'),async()=>{const link=validInvite(field.value.trim());if(!link||new URL(link).origin===location.origin){feedback.textContent=uiText('Нужна ссылка-приглашение от другого сервера.');return;}if(beforeLogin){sessionStorage.setItem(pendingKey,link);closeModal();$('login-error').textContent=uiText('Приглашение сохранено. После входа контакт подключится автоматически.');$('key').focus();return;}const d=await api('connect',{link});closeModal();await refresh();const c=contacts.find(c=>c.id===d.id);if(c)select(c);},'primary'));}
 $('new-compose').onclick=openHomePlus;$('connect').onclick=()=>invitationEntry();$('home-search-input').oninput=filterHomeContacts;$('home-search').onsubmit=e=>{e.preventDefault();filterHomeContacts();};$('clear-search').onclick=clearHomeSearch;$('chat-search-toggle').onclick=toggleChatSearch;$('e2ee-toggle').onclick=()=>void showE2EE();$('chat-search-input').oninput=()=>scheduleChatSearch();$('chat-search-bar').onsubmit=e=>{e.preventDefault();scheduleChatSearch(true);};$('chat-search-close').onclick=()=>{clearChatSearch();void markRead();};$('notification-button').onclick=showNotifications;
 function repoName(raw){const v=raw.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/,'');return /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(v)?v:null;}
 function newerVersion(latest,current){const a=latest.split('.').map(Number),b=current.split('.').map(Number);for(let i=0;i<3;i++){if(a[i]!==b[i])return a[i]>b[i];}return false;}
-const CLIENT_VERSION='1.9.193';
+const CLIENT_VERSION='1.9.202';
 // The worker can deploy JS and CSS on different edges momentarily; never rely on an old cached stylesheet.
 let matchingStyleLoad=null;
 function hasMatchingStyles(){try{return getComputedStyle(document.documentElement).getPropertyValue('--svyaz-ui-version').trim()==='svyaz-'+CLIENT_VERSION.replace(/\./g,'-');}catch{return false;}}
@@ -3361,6 +3503,127 @@ function showReceiverSecret(data,session){
  url.readOnly=true;url.value=location.origin+data.path;url.setAttribute('aria-label',uiText('Адрес входящих событий'));
  modal(uiText('Ключ источника'),node('p',uiText('Сохрани этот ключ в своём доверенном источнике. Другого просмотра не будет. В ссылке ключа нет.')),url,btn(uiText('Скопировать адрес'),()=>{if(receiverScreenLive(session,field))return copy(url.value);}),field,btn(uiText('Показать ключ'),()=>{if(receiverScreenLive(session,field))field.type=field.type==='password'?'text':'password';}),btn(uiText('Скопировать ключ'),()=>{if(receiverScreenLive(session,field))return copy(field.value);}),node('small',uiText('POST JSON UTF-8, заголовки X-Svyaz-Time, X-Svyaz-Event, X-Svyaz-Signature. Подпись HMAC SHA-256; спецификация в документации проекта.')),receiverGuideButton(session,url,data.id),btn(uiText('Готово'),()=>{if(!receiverScreenLive(session,field))return;field.value='';closeModal();showReceiverSources();},'primary'));
 }
+// Version whose capability inventory was reviewed (not a live server probe).
+const capabilityDescriptionVersion='1.9.196';
+const capabilitySections=[
+ [
+  "Общение и контакты",
+  [
+   [
+    "ready",
+    "Личные чаты",
+    "Приглашения, история на своих серверах, поиск, непрочитанные и отметки доставки."
+   ],
+   [
+    "ready",
+    "Действия с сообщениями",
+    "Ответ и пересылка через черновик, копирование, изменение и удаление только у себя. Для защищённых сообщений действуют ограничения."
+   ],
+   [
+    "ready",
+    "Фото, видео и файлы",
+    "Вложения, голосовые и видеокружки, предпросмотр и скачивание. Без сквозного шифрования; защищённые чаты не принимают вложения."
+   ],
+   [
+    "limited",
+    "Группы",
+    "Приглашения, чат, счётчики и управление участниками. Требуются поддерживаемая версия и включение на сервере; групповые медиа доступны не на всех серверах."
+   ],
+   [
+    "limited",
+    "Аудио- и видеозвонки",
+    "Прямые звонки, журнал и сигналы в открытом приложении. Успех зависит от сети, разрешений и браузера; фоновый звонок не гарантирован."
+   ]
+  ]
+ ],
+ [
+  "ИИ, каналы и интеграции",
+  [
+   [
+    "limited",
+    "Пять ИИ-провайдеров",
+    "GPT, Grok, Claude, Gemini и DeepSeek: явные запросы с собственным API-ключом. Личные диалоги, анализ вложений и ИИ в группах требуют отдельных настроек; API может быть платным."
+   ],
+   [
+    "limited",
+    "Документы и генерация",
+    "Часть функций анализа и создания файлов и изображений реализована с отдельными разрешениями. Доступ зависит от сервера, провайдера и модели; генерация видео не заявлена как готовая."
+   ],
+   [
+    "limited",
+    "Личные каналы",
+    "Лента записей и фото владельца; требуется включение. Автоматический сбор новостей и публикация от ИИ не гарантированы этой версией."
+   ],
+   [
+    "limited",
+    "Агенты и API-приёмник",
+    "Локальная метка агента и заданное владельцем расписание проверки; подписанные входящие события. Telegram Bot API — отдельное ограниченное подключение, не вся переписка Telegram."
+   ]
+  ]
+ ],
+ [
+  "Безопасность и устройства",
+  [
+   [
+    "ready",
+    "Свой сервер",
+    "Личная история, вход по ключу, профиль, настройки, очистка памяти. Общей базы сообщений нет."
+   ],
+   [
+    "limited",
+    "Сквозное шифрование текста",
+    "Экспериментально: новые тексты после сверки ключей обеих сторон. Не прошли независимый аудит; старые сообщения, профили, вложения и группы не покрываются. Потеря локального ключа может лишить доступа к истории."
+   ],
+   [
+    "limited",
+    "Уведомления и установка",
+    "Веб-приложение можно добавить на экран. На iPhone фоновые уведомления зависят от установленного веб-приложения, разрешений и iOS; камера, микрофон и выбор файлов зависят от браузера."
+   ]
+  ]
+ ],
+ [
+  "Следующий этап",
+  [
+   [
+    "planned",
+    "Matrix 2.0 и совместимость",
+    "Отдельные эксперименты; не часть рабочей версии."
+   ],
+   [
+    "planned",
+    "Передача файлов напрямую по WebRTC",
+    "В разработке. Сейчас обычные вложения передаются через серверы."
+   ],
+   [
+    "planned",
+    "Конференции LiveKit, экран и управление ПК",
+    "Планы и прототипы, не доступны в рабочей версии."
+   ],
+   [
+    "planned",
+    "Автоматический перевод и закрепление",
+    "Не готовы в рабочей версии."
+   ]
+  ]
+ ]
+];
+
+function showCapabilities(){
+ const statuses={ready:'Работает',limited:'Ограниченно',planned:'В разработке'};
+ const page=node('div',undefined,'capabilities-page');
+ page.append(node('p',uiText('Сводка по текущей версии приложения. Статус «Работает» означает, что функция реализована; это не гарантия работы на любом устройстве. Некоторые функции требуют включения на своём сервере.'),'capabilities-intro'),node('small',uiText('Состав функций по коду версии: ')+capabilityDescriptionVersion,'capabilities-version'));
+ for(const [name,items] of capabilitySections){
+  const section=node('section',undefined,'capabilities-section'),heading=node('h3',uiText(name)),card=node('div',undefined,'settings-group capabilities-card');
+  section.append(heading,card);
+  for(const [status,title,description] of items){
+   const row=node('article',undefined,'capability-row'),top=node('div',undefined,'capability-row-top'),badge=node('span',uiText(statuses[status]),'capability-status capability-'+status);
+   top.append(node('h4',uiText(title)),badge);row.append(top,node('p',uiText(description)));card.append(row);
+  }
+  page.append(section);
+ }
+ modal(uiText('Возможности'),page);
+}
+
 function showSettings(){
  // A slow network or Safari CSS serialization must never prevent entry to settings.
  void ensureCurrentStyles().catch(()=>{});
@@ -3381,6 +3644,7 @@ function showSettings(){
   ),
   settingsGroup(
    settingsRow(uiText('Память и очистка'),'storage','sky',showStorageSettings),
+   settingsRow(uiText('Возможности'),'info','blue',showCapabilities),
    settingsRow(uiText('О версии'),'info','blue',showVersionInfo,CLIENT_VERSION),
    settingsRow(uiText('Как это работает'),'info','blue',showAbout),
    settingsRow(uiText('Проверить обновления'),'update','blue',checkUpdates,updateAvailable?uiText('Есть новое'):'')
@@ -3690,19 +3954,42 @@ function addMediaPlaybackControls(slot,element){
 }
 async function openMediaMessage(contact,m){
  if(!validMediaDescriptor(m)||active!==contact)throw Error(uiText('Файл недоступен'));
+ const sessionKey=key,exportContext=mediaExportContext(contact,m,sessionKey);
  const placeholder=node('p',uiText('Загружаем…'));modal(uiText('Вложение'),placeholder);
- const pending=new AbortController(),sessionKey=key;mediaModalPending=pending;
- let verified;
+ const pending=new AbortController();mediaModalPending=pending;
+ let verified,shareAllowed=false;
+ try{shareAllowed=!(await e2eeRequiresProtection(contact));}catch{}
+ if(!placeholder.isConnected||key!==sessionKey||active!==contact||pending.signal.aborted){if(mediaModalPending===pending)mediaModalPending=null;return;}
  try{const cached=inlineAttachmentCache.get(mediaSlot(contact,m))||inlineRecordedPlayers.get(mediaSlot(contact,m));verified=cached?{blob:cached.blob,mime:cached.mime}:await fetchVerifiedMedia(contact,m,sessionKey,pending.signal);}
  catch(e){if(!pending.signal.aborted&&placeholder.isConnected)placeholder.textContent=e.message;return;}
  finally{if(mediaModalPending===pending)mediaModalPending=null;}
  if(!placeholder.isConnected||key!==sessionKey||active!==contact||pending.signal.aborted)return;
- if(verified.mime.startsWith('image/'))showPhotoGallery(contact,m,verified,sessionKey);
- else showVerifiedMediaFile(contact,m,verified,sessionKey);
+ if(verified.mime.startsWith('image/'))showPhotoGallery(contact,m,verified,sessionKey,shareAllowed,exportContext);
+ else showVerifiedMediaFile(contact,m,verified,sessionKey,false,shareAllowed,exportContext);
 }
-function showVerifiedMediaFile(contact,m,{blob,mime},sessionKey,decodeFailed=false){
+// The viewer can outlive a polling update or a same-owner logout/login.
+// Bind export to the original contact, peer, exact message/media and epoch.
+function mediaExportContext(contact,m,sessionKey){
+ const c=contacts.find(x=>x.id===contact),epoch=syncSession,peer=c?.peer,archived=!!c?.archived,id=m.id,descriptor=JSON.stringify(m.media),body=m.body;
+ return ()=>!!c&&!!key&&key===sessionKey&&syncSession===epoch&&!syncTransition&&!document.hidden&&active===contact&&contacts.some(x=>x.id===contact&&x.peer===peer&&!!x.archived===archived&&!x.e2ee_secure&&!x.e2ee_local&&!x.e2ee_remote)&&messages.some(x=>x.id===id&&JSON.stringify(x.media)===descriptor&&x.body===body&&!x.e2eeDisplay);
+}
+// Only bounded verified media, never a URL, bearer, or private filename.
+function mediaExternalFile(contact,m,blob,mime,sessionKey,exportContext){
+ const c=contacts.find(x=>x.id===contact);
+ if(!c||c.archived||c.e2ee_secure||c.e2ee_local||c.e2ee_remote||!blob||blob.size>mediaMax||blob.size!==m.media.size)return null;
+ const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','video/mp4':'mp4','video/webm':'webm','audio/mp4':'m4a','audio/webm':'webm','audio/mpeg':'mp3','audio/ogg':'ogg'}[mime];
+ if(!ext||typeof File!=='function')return null;
+ const file=new File([blob],'svyaz-media.'+ext,{type:mime});
+ const current=()=>exportContext()&&!c.archived;
+ try{if(typeof navigator.share==='function'&&navigator.canShare?.({files:[file]})===true)return {file,current};}catch{}
+ return null;
+}
+function showVerifiedMediaFile(contact,m,{blob,mime},sessionKey,decodeFailed=false,shareAllowed=false,exportContext=mediaExportContext(contact,m,sessionKey)){
  const slot=node('div',undefined,'media-full-view');
- modal(uiText('Вложение'),node('p',safeMediaName(m.media.name)+' · '+mediaSize(m.media.size)),node('small',uiText('Без сквозного шифрования')),slot,btn(uiText('Сохранить файл'),()=>{if(slot.isConnected&&key===sessionKey&&active===contact)mediaDownload(blob,m.media.name);},'primary'));
+ const shareFile=shareAllowed?mediaExternalFile(contact,m,blob,mime,sessionKey,exportContext):null;
+ const current=()=>slot.isConnected&&$('modal').open&&$('modal-title').textContent===uiText('Вложение')&&exportContext();
+ const shareButton=shareFile?btn(uiText('Поделиться…'),async()=>{const allowed=()=>current()&&shareFile.current();if(await messageExportAllowed(contact,allowed)&&allowed())return messageExternalShare({files:[shareFile.file]},allowed);}):null;
+ modal(uiText('Вложение'),node('p',safeMediaName(m.media.name)+' · '+mediaSize(m.media.size)),node('small',uiText('Без сквозного шифрования')),slot,btn(uiText('Сохранить файл'),async()=>{if(await messageExportAllowed(contact,current)&&messageExportActivated(current))mediaDownload(blob,m.media.name);},'primary'),...(shareButton?[shareButton]:[]));
  const preview=!decodeFailed&&mediaPreviewElement(blob,mime);if(preview)addMediaPlaybackControls(slot,preview);else slot.append(node('small',decodeFailed?uiText('Браузер не смог показать фото. Файл можно сохранить.'):uiText('Этот формат доступен для скачивания без встроенного просмотра.')));
 }
 function galleryActionIcon(share){
@@ -3711,27 +3998,30 @@ function galleryActionIcon(share){
  for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:23,height:23,fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,String(v));
  path.setAttribute('d',share?'M12 16V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2':'M12 3v13m-4-4 4 4 4-4M5 17v4h14v-4');svg.append(path);return typeof profileRecessIcon==='function'?profileRecessIcon(null,svg):svg;
 }
-function showPhotoGallery(contact,m,{blob,mime},sessionKey){
+function showPhotoGallery(contact,m,{blob,mime},sessionKey,shareAllowed=false,exportContext=mediaExportContext(contact,m,sessionKey)){
  const root=node('div',undefined,'photo-gallery-content'),stage=node('button',undefined,'photo-gallery-stage'),image=node('img',undefined,'photo-gallery-image'),action=node('button',undefined,'photo-gallery-action'),note=node('small',uiText('Без сквозного шифрования'),'photo-gallery-note'),feedback=node('small',undefined,'photo-gallery-feedback');
  image.alt=uiText('Фото');image.decoding='async';stage.type=action.type='button';stage.setAttribute('aria-label',uiText('Показать или скрыть управление фото'));stage.setAttribute('aria-pressed','false');feedback.setAttribute('role','status');feedback.hidden=true;
  stage.append(image);root.append(stage,action,note,feedback);
  modal(uiText('Фото'),root);
  const dialog=$('modal'),current=()=>root.isConnected&&dialog.open&&$('modal-title').textContent===uiText('Фото')&&key===sessionKey&&active===contact;
  stage.onclick=()=>{if(current()){const hidden=dialog.classList.toggle('gallery-chrome-hidden');stage.setAttribute('aria-pressed',String(hidden));}};
- let file=null,share=false;
- try{if(typeof File==='function'&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'){file=new File([blob],safeMediaName(m.media.name),{type:mime});share=navigator.canShare({files:[file]})===true;}}catch{}
+ const candidate=shareAllowed?mediaExternalFile(contact,m,blob,mime,sessionKey,exportContext):null;let file=candidate?.file,share=!!candidate;
  const paintAction=()=>{const label=share?uiText('Поделиться фото'):uiText('Сохранить фото');action.title=label;action.setAttribute('aria-label',label);action.replaceChildren(galleryActionIcon(share));};
  paintAction();
  const sharingFailed=e=>{if(!current()||e?.name==='AbortError')return;share=false;paintAction();feedback.textContent=uiText('Не удалось поделиться. Можно сохранить фото.');feedback.hidden=false;};
- action.onclick=()=>{
+ action.onclick=async()=>{
   if(!current()||action.disabled)return;
-  if(!share){mediaDownload(blob,m.media.name);return;}
-  // Invoke the system picker synchronously within the user's click. No link, key, or network fetch is shared.
+  const allowed=()=>current()&&exportContext()&&(!share||candidate.current());
   action.disabled=true;
-  try{Promise.resolve(navigator.share({files:[file]})).catch(sharingFailed).finally(()=>{if(current())action.disabled=false;});}
-  catch(e){sharingFailed(e);if(current())action.disabled=false;}
+  try{
+   if(!await messageExportAllowed(contact,allowed)||!messageExportActivated(allowed))return;
+   if(!share){mediaDownload(blob,m.media.name);return;}
+   if(!messageNativeShare({files:[file]}))return;
+   await navigator.share({files:[file]});
+  }catch(e){sharingFailed(e);}
+  finally{if(current())action.disabled=false;}
  };
- image.addEventListener('error',()=>{if(current())showVerifiedMediaFile(contact,m,{blob,mime},sessionKey,true);},{once:true});
+ image.addEventListener('error',()=>{if(current())showVerifiedMediaFile(contact,m,{blob,mime},sessionKey,true,shareAllowed,exportContext);},{once:true});
  image.src=mediaObjectUrl(blob);
 }
 
@@ -4536,7 +4826,7 @@ const gptPhotoButtons=[btn(uiText('Последнее фото PNG/JPEG'),()=>ch
 function refreshInlineGptLabels(){const labels=['Последнее фото PNG/JPEG','Выбрать фото','Без фото'];gptPhotoButtons.forEach((button,i)=>button.textContent=uiText(labels[i]));gptPrivateButton.textContent=uiText('Лично с историей');}
 $('message').addEventListener('input',()=>renderInlineGptTools());
 window.addEventListener('pagehide',()=>{clearInlineGptDraft();gptInlineRun?.controller.abort();});
-$('composer').onsubmit=async e=>{e.preventDefault();const text=$('message').value.trim(),c=active;if(!busy&&c&&!inlineRecord&&recordUpload?.contact!==c&&typeof submitInlineMediaDraft==='function'&&submitInlineMediaDraft())return;if(!text||busy||!c||inlineRecord||recordUpload?.contact===c)return;if(composerHasObject(text)){toast(uiText(composerObjectHint));return;}if(!ordinaryCurrent(ordinaryIdentity)||ordinaryIdentity.contact!==c)return;if(!e.mediaCaption&&gptMention.test(text)){try{await sendInlineGpt(text,c);}catch(e){toast(e.message);}return;}const operation=ordinaryBeginSend(c,text);if(!operation)return;try{if(!operation.wire)operation.wire=await prepareE2eeText(c,operation.id,text);if(!ordinaryCurrent(operation.identity)||currentChatTag(c)!==operation.tag)throw Error(uiText('Контакт или ключи изменились.'));operation.attempted=true;const d=await api('send',{contact:c,id:operation.id,text:operation.wire});operation.accepted=true;if(!ordinaryCurrent(operation.identity))return;if(!d.delivered)toast(uiText('Сохранено, отправим повторно'));await refresh();if(ordinaryCurrent(operation.identity)&&active===c)scrollLatest();}catch(e){if(ordinaryCurrent(operation.identity)&&!operation.accepted){const ambiguous=operation.hadAmbiguousRetry||operation.attempted&&(!e.status||e.status>=500||e.status===408);ordinaryRestoreFailed(operation,ambiguous);toast(ambiguous?uiText('Отправка не подтверждена. Проверь переписку перед повтором.'):e.message);}}finally{if(ordinarySending===operation){ordinarySending=null;busy=false;if(ordinaryCurrent(operation.identity)&&ordinarySame(ordinaryIdentity,operation.identity)&&active===c&&ordinaryFocusAllowed())$('message').focus();}}};
+$('composer').onsubmit=async e=>{e.preventDefault();const text=$('message').value.trim(),c=active,forwardGuard=e.forwardGuard;if(!forwardGuard&&!busy&&c&&!inlineRecord&&recordUpload?.contact!==c&&typeof submitInlineMediaDraft==='function'&&submitInlineMediaDraft())return;if(!text||busy||!c||inlineRecord||recordUpload?.contact===c)return;if(composerHasObject(text)){toast(uiText(composerObjectHint));return;}if(!ordinaryCurrent(ordinaryIdentity)||ordinaryIdentity.contact!==c)return;if(forwardGuard&&!forwardGuard.current()){toast(uiText('Не удалось начать пересылку.'));return;}if(!e.mediaCaption&&gptMention.test(text)){try{await sendInlineGpt(text,c);}catch(e){toast(e.message);}return;}const operation=ordinaryBeginSend(c,text);if(!operation)return;try{if(!operation.wire)operation.wire=await prepareE2eeText(c,operation.id,text);if(forwardGuard&&(!await forwardGuard.protection()||!forwardGuard.current()||operation.wire!==text))throw Error(uiText('Пересылка остановлена: контакт или защита изменились.'));if(!ordinaryCurrent(operation.identity)||currentChatTag(c)!==operation.tag)throw Error(uiText('Контакт или ключи изменились.'));operation.attempted=true;const d=await api('send',{contact:c,id:operation.id,text:operation.wire});operation.accepted=true;if(!ordinaryCurrent(operation.identity))return;if(!d.delivered)toast(uiText('Сохранено, отправим повторно'));await refresh();if(ordinaryCurrent(operation.identity)&&active===c)scrollLatest();}catch(e){if(ordinaryCurrent(operation.identity)&&!operation.accepted){const ambiguous=operation.hadAmbiguousRetry||operation.attempted&&(!e.status||e.status>=500||e.status===408);if(!forwardGuard||operation.attempted)ordinaryRestoreFailed(operation,ambiguous);toast(ambiguous?uiText('Отправка не подтверждена. Проверь переписку перед повтором.'):e.message);}}finally{if(ordinarySending===operation){ordinarySending=null;busy=false;if(ordinaryCurrent(operation.identity)&&ordinarySame(ordinaryIdentity,operation.identity)&&active===c&&ordinaryFocusAllowed())$('message').focus();}}};
 $('message').onkeydown=e=>composerEnter(e,composerComposing,()=>{if(!busy&&!$('composer').hidden)$('composer').requestSubmit();});
 installComposerSendFocus($('composer').querySelector?.('.send'),$('message'),()=>composerComposing);
 $('messages').addEventListener('scroll',scheduleVisibleRead,{passive:true});
@@ -4612,15 +4902,16 @@ var groupRecordSession=null,groupRecordGestureCleanup=null,groupRecordCurrentRen
 // Group message actions never mutate the federated log or send automatically.
 function groupActionQuote(author,text){let snippet='',n=0;const enc=new TextEncoder();for(const c of text){const size=enc.encode(c).length;if(n+size>420)break;snippet+=c;n+=size;}return '> '+author+': '+snippet.replace(/\n/g,'\n> ')+(snippet!==text?'…':'')+'\n\n';}
 function groupMessageActionGesture(bubble,open,close,current,now=()=>Date.now()){
+ let lastHold=-Infinity;
  let press=null,timer=null;
  function cancel(){clearTimeout(timer);press=null;delete bubble.dataset.actionHold;delete bubble.dataset.messageActionPress;if(typeof window!=='undefined')window.removeEventListener?.('blur',cancel);if(typeof document!=='undefined')document.removeEventListener?.('visibilitychange',cancel);}
  const control=e=>!!e.target?.closest?.('button,a,audio,video,input,textarea,select,[role="menu"]');
  bubble.tabIndex=0;bubble.setAttribute('aria-haspopup','menu');bubble.title=uiText('Удержать для действий с сообщением');
- bubble.addEventListener?.('pointerdown',e=>{if(!e.isTrusted||e.isPrimary===false||e.button!==0||control(e)||!current()){cancel();return;}cancel();if(['touch','pen'].includes(e.pointerType))bubble.dataset.messageActionPress='1';press={id:e.pointerId,x:e.clientX,y:e.clientY,at:now()};const p=press;timer=setTimeout(()=>{if(press===p&&!p.moved&&current())bubble.dataset.actionHold='armed';},450);if(typeof window!=='undefined')window.addEventListener?.('blur',cancel,{once:true});if(typeof document!=='undefined')document.addEventListener?.('visibilitychange',cancel,{once:true});});
+ bubble.addEventListener?.('pointerdown',e=>{if(!e.isTrusted||e.isPrimary===false||e.button!==0||!['touch','pen'].includes(e.pointerType)||control(e)||!current()){cancel();return;}cancel();bubble.dataset.messageActionPress='1';press={id:e.pointerId,x:e.clientX,y:e.clientY,at:now()};const p=press;timer=setTimeout(()=>{if(press===p&&!p.moved&&current())bubble.dataset.actionHold='armed';},450);if(typeof window!=='undefined')window.addEventListener?.('blur',cancel,{once:true});if(typeof document!=='undefined')document.addEventListener?.('visibilitychange',cancel,{once:true});});
  bubble.addEventListener?.('pointermove',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>12){press.moved=true;clearTimeout(timer);delete bubble.dataset.actionHold;delete bubble.dataset.messageActionPress;}});
- bubble.addEventListener?.('pointerup',e=>{if(!e.isTrusted||press?.id!==e.pointerId)return;const p=press;cancel();if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=12&&now()-p.at>=450&&current()&&!control(e))open();});
- bubble.addEventListener?.('pointercancel',cancel);bubble.addEventListener?.('pointerleave',cancel);bubble.addEventListener?.('contextmenu',e=>{if(e.isTrusted&&current()&&!control(e)){e.preventDefault();cancel();open();}});
- bubble.addEventListener?.('keydown',e=>{if(!e.isTrusted||!current()||control(e))return;if(e.key==='Escape'){close();return;}if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
+ bubble.addEventListener?.('pointerup',e=>{if(!e.isTrusted||press?.id!==e.pointerId)return;const p=press;cancel();if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=12&&now()-p.at>=450&&current()&&!control(e)){lastHold=now();open();}});
+ bubble.addEventListener?.('pointercancel',cancel);bubble.addEventListener?.('pointerleave',cancel);bubble.addEventListener?.('contextmenu',e=>{if(e.isTrusted&&current()&&!control(e)){e.preventDefault();cancel();if(now()-lastHold>700||e.pointerType==='mouse')open();}});
+ bubble.addEventListener?.('keydown',e=>{if(!e.isTrusted||!current()||control(e))return;if(e.key==='Escape'){if(close())e.preventDefault();return;}if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey||e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
 }
 const groupRecordDrafts=new Map(),groupRecordBusy=new Map();
 const groupRecordMax=2097152,groupVoiceMax=1048576;
@@ -4903,7 +5194,7 @@ function groupsMvpJoin(invite=null,fromSettings=false){
   return groupsMvpDecode(field.value.trim());
  }
  async function decide(accept){const i=readInvite();if(!i||i.expires<=Date.now())throw Error(uiText('Приглашение недействительно или уже истекло'));if(accept&&!consent.check.checked)throw Error(uiText('Подтверди предупреждение'));
-  const data=await groupsMvpCall(accept?'accept':'refuse',{invite:i,consent:accept,...(accept?{rejoinConfirm:rejoin.check.checked}:{})},epoch,screen);if(data.status==='rejoin-waiting'){toast(data.warning||uiText('Операция не подтверждена. Старая история сохранена. Повтори эту же ссылку.'));return;}if(data.code==='group_unjoined_denied'){toast(uiText('Приглашение отклонено. Вставь правильное и подтверди замену отклонённой попытки.'));groupsMvpJoin(null,fromSettings);return;}invite=null;field.value='';if(groupsMvpOpen()){toast(uiText('Статус: ')+data.status);if(accept&&['active','queued','waiting'].includes(data.status))await groupsMvpView(i.group);else await groupsMvpList();}
+  const data=await groupsMvpCall(accept?'accept':'refuse',{invite:i,consent:accept,...(accept?{rejoinConfirm:rejoin.check.checked}:{})},epoch,screen);if(data.status==='rejoin-waiting'){toast(uiServerError(data.warning)||uiText('Операция не подтверждена. Старая история сохранена. Повтори эту же ссылку.'));return;}if(data.code==='group_unjoined_denied'){toast(uiText('Приглашение отклонено. Вставь правильное и подтверди замену отклонённой попытки.'));groupsMvpJoin(null,fromSettings);return;}invite=null;field.value='';if(groupsMvpOpen()){toast(uiText('Статус: ')+groupStatusLabel(data.status));if(accept&&['active','queued','waiting'].includes(data.status))await groupsMvpView(i.group);else await groupsMvpList();}
  }
  const title=uiText('Группы · приглашение'),children=[node('p',uiText(groupsMvpWarning)),invite?node('h3',invite.title):field,consent.box,rejoin.box,btn(uiText('Вступить'),()=>decide(true),'primary'),btn(uiText('Отказаться'),()=>decide(false),'danger'),btn(uiText('Список групп'),groupsMvpList)];
  // Only the explicit Settings entry is a nested screen. Keep its Back stack on
@@ -5036,24 +5327,35 @@ async function groupsMvpView(group,after=null){
   });
  }
  eventBox.addEventListener?.('scroll',scheduleGroupRead,{passive:true});
- let groupActionPanel=null;
+ let groupActionPanel=null,groupActionAnchor=null;
  eventBox.addEventListener?.('pointerdown',e=>{if(groupActionPanel&&!groupActionPanel.contains?.(e.target))closeGroupActions();},{passive:true});
- function closeGroupActions(){if(groupActionPanel){groupActionPanel.remove();groupActionPanel=null;}}
+ function closeGroupActions(){if(!groupActionPanel)return false;groupActionPanel.remove();groupActionPanel=null;groupActionAnchor=null;return true;}
+ eventBox.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&groupActionPanel){e.preventDefault();e.stopPropagation?.();const anchor=groupActionAnchor;closeGroupActions();anchor?.focus?.({preventScroll:true});}},true);
  function actionSource(e){return groupsMvpCurrent(epoch,screen)&&data.events.some(x=>x.seq===e.seq&&x.actor===e.actor&&x.clientId===e.clientId&&!x.hidden&&JSON.stringify(x.body)===JSON.stringify(e.body));}
  function actionDraft(text){
   if(!canSend||!message||message.value.trim()||sendChecking){toast(uiText('Сначала отправь или очисти текущий черновик'));return;}
   closeGroupActions();groupActionDraft=true;draftPinned=true;draftTarget=null;draftPolicy=null;draftHuman=true;message.value=text;message.oninput();message.focus();return true;
  }
  function openGroupActions(e,row,bubble,author,text,outgoing,verified){
-  if(!actionSource(e)||!groupsMvpOpen())return;closeGroupActions();const panel=node('div',undefined,'group-message-actions message-actions-list');panel.setAttribute('role','menu');panel.setAttribute('aria-label',uiText('Действия с сообщением'));groupActionPanel=panel;
-  const act=(name,fn,cls='')=>{const item=node('button',uiText(name),cls);item.type='button';item.setAttribute('role','menuitem');item.onclick=async()=>{if(!actionSource(e))return;try{await fn();}catch(error){toast(error.message||uiText('Ошибка сервера'));}};panel.append(item);};
+  if(!actionSource(e)||!groupsMvpOpen())return;closeGroupActions();const panel=node('div',undefined,'group-message-actions message-actions-list');panel.setAttribute('role','menu');panel.setAttribute('aria-label',uiText('Действия с сообщением'));groupActionPanel=panel;groupActionAnchor=bubble;
+  const act=(name,fn,cls='')=>{const item=messageActionButton(name,async()=>{if(!actionSource(e)||!groupsMvpOpen())return;await fn();},cls);panel.append(item);};
   const recording=!!e.body.recording;
   if(canSend)act('Ответить',()=>actionDraft(groupActionQuote(author,text)));
   if(!recording&&typeof openMessageForwardText==='function')act('Переслать',()=>{closeGroupActions();return openMessageForwardText(uiText('Переслано от ')+author+':\n'+text,()=>actionSource(e));});
   if(!recording)act('Копировать',async()=>{closeGroupActions();await copy(text);});
   if(canSend&&outgoing&&!verified&&!recording)act('Отправить исправление',()=>{if(actionDraft(uiText('Исправление к сообщению №')+e.seq+':\n'+text))toast(uiText('Первоначальное сообщение останется в переписке'));});
   if(canSend&&data.hiddenSupported===true)act('Удалить у себя',async()=>{if(!confirm(uiText('Удалить сообщение только из твоего чата? Копия останется на сервере группы и у других участников.')))return;const result=await groupsMvpCall('hide',{group,member:data.member,seq:e.seq,confirm:true},epoch,screen);if(result?.hidden!==true)throw Error(uiText('Не удалось скрыть сообщение'));if(homeValidUnread(result.unread))homeApplyGroupUnread(group,result.unread);if(groupsMvpCurrent(epoch,screen)&&groupsMvpOpen()){closeGroupActions();await groupsMvpView(group,latest?null:snapshot.offset);}},'danger');
-  if(!panel.childNodes.length){groupActionPanel=null;return;}panel.addEventListener?.('keydown',event=>{if(event.key==='Escape'){closeGroupActions();bubble.focus?.();}});row.append(panel);panel.firstElementChild?.focus?.();
+  const groupTextRows=()=>data.events.filter(item=>item.kind==='message'&&!item.hidden&&!item.body?.recording&&typeof item.body?.text==='string').map(item=>{
+   const provider=publishedAi.get(item.clientId),tag=provider?'[ИИ '+groupAiName(provider)+' от владельца] ':'',isAi=!!provider&&item.body.text.startsWith(tag);
+   const name=isAi?groupAiName(provider)+' · '+uiText('ИИ от владельца'):(data.members.find(m=>m.id===item.actor)?.name||uiText('Участник'));
+   return {id:item.seq,text:uiText('Переслано от ')+name+':\n'+(isAi?item.body.text.slice(tag.length):item.body.text),current:()=>actionSource(item)};
+  });
+  if(!recording&&messageActionSafeQuote(text)){
+   const choose=shareOnly=>{if(!actionSource(e)||!groupsMvpOpen())return;const rows=groupTextRows();closeGroupActions();openMessageSelection(shareOnly?rows.filter(r=>r.id===e.seq):rows,e.seq,()=>actionSource(e)&&!document.hidden,(value,valid)=>openMessageForwardText(value,valid),shareOnly);};
+   if(messageExternalSafe(text)&&messageNativeShare({text}))act('Поделиться…',()=>choose(true));
+   act('Выбрать',()=>choose(false),'message-select-action');
+  }
+  if(!panel.childNodes.length){groupActionPanel=null;return;}panel.addEventListener?.('keydown',event=>{if(event.key==='Escape'){event.preventDefault();closeGroupActions();bubble.focus?.();return;}const buttons=Array.from(panel.children||panel.childNodes),i=buttons.indexOf(document.activeElement);if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();buttons[(i+(event.key==='ArrowDown'?1:buttons.length-1))%buttons.length]?.focus?.();}});row.append(panel);panel.firstElementChild?.focus?.();
  }
  function paintPage(page,start){
   const identity=groupMediaPageIdentity(page,start,publishedAi);
